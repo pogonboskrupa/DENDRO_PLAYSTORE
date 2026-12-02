@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkTileUrl, newOnlineMap } from '../../src/map/basemaps';
+import { cacheableSources, checkTileUrl, newOnlineMap } from '../../src/map/basemaps';
 
 describe('checkTileUrl', () => {
   it('accepts common XYZ templates', () => {
@@ -14,8 +14,12 @@ describe('checkTileUrl', () => {
     expect(checkTileUrl('https://192.168.1.1/{z}/{x}/{y}')).toEqual({ ok: false, reason: 'host' });
     expect(checkTileUrl('javascript:alert(1)//{z}{x}{y}')).toEqual({ ok: false, reason: 'https' });
   });
+  it('keeps non-default subdomains only, and only if valid', () => {
+    expect(newOnlineMap('a', 'x', 'https://{s}.example.com/{z}/{x}/{y}', 19, '0123', 1).subdomains).toBe('0123');
+    expect(newOnlineMap('a', 'x', 'https://{s}.example.com/{z}/{x}/{y}', 19, 'bad subs!', 1)).not.toHaveProperty('subdomains');
+  });
   it('builds a record with host attribution and clamped zoom', () => {
-    expect(newOnlineMap('a', '  ', 'https://tiles.example.com/{z}/{x}/{y}', 40, 1)).toEqual({
+    expect(newOnlineMap('a', '  ', 'https://tiles.example.com/{z}/{x}/{y}', 40, 'abc', 1)).toEqual({
       id: 'a', name: 'tiles.example.com', urlTemplate: 'https://tiles.example.com/{z}/{x}/{y}', maxZoom: 22, attribution: 'tiles.example.com', createdAt: 1,
     });
   });
@@ -38,5 +42,14 @@ describe('resolveBase', () => {
     expect(resolveBase('o1', online, offline)).toMatchObject({ kind: 'online', maxNativeZoom: 19 });
     expect(resolveBase('r1', online, offline)).toMatchObject({ kind: 'offline' });
     expect(resolveBase('d1', online, offline)).toMatchObject({ id: DEFAULT_BASEMAP_ID });
+  });
+});
+
+describe('cacheableSources', () => {
+  it('lists builtin and custom sources with ids safe for the native path', () => {
+    const list = cacheableSources([{ id: 'o1', name: 'x', urlTemplate: 'https://t.example.com/{z}/{x}/{y}', maxZoom: 19, subdomains: '0123', attribution: '', createdAt: 1 }]);
+    expect(list.map((s) => s.id)).toEqual(['builtin-opentopomap', 'o1']);
+    expect(list.every((s) => /^[A-Za-z0-9_-]{1,64}$/.test(s.id))).toBe(true);
+    expect(list[1]!.subdomains).toBe('0123');
   });
 });

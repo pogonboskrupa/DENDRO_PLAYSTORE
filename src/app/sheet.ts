@@ -2,7 +2,7 @@ import { APP_NAME } from '../config/app';
 import { blobToBytes } from '../core/bytes';
 import type { MessageKey, Translator } from '../core/i18n';
 import type { OnlineMap } from '../core/storage/schema';
-import { BUILTIN_BASEMAPS, checkTileUrl, newOnlineMap, resolveBase } from '../map/basemaps';
+import { BUILTIN_BASEMAPS, checkTileUrl, newOnlineMap, resolveBase, SUBDOMAINS_RE } from '../map/basemaps';
 import { listWaypoints } from '../features/waypointRepo';
 import { measure } from '../features/measure';
 import { formatArea, formatDistance } from '../geo/geo';
@@ -11,6 +11,8 @@ import { safeFileName } from '../io/collect';
 import { importGeoFile } from '../io/importer';
 import { MIME, pickFile, shareFile } from '../io/share';
 import { importOfflineMap, OfflineMaps, offlineMapsSupported, removeOfflineMap } from '../map/offlineMaps';
+import { DEFAULT_TILE_CACHE_MB, OnlineTiles, TILE_CACHE_LIMITS_MB, tileCacheSupported } from '../map/onlineCache';
+import { downloadVisibleArea } from './tileDownload';
 import { deleteTrack, getTrackPoints, listTracks, newId, renameTrack } from '../rec/trackRepo';
 import { trackStats } from '../rec/trackStats';
 import { confirmDialog, openDialog, promptDialog } from '../ui/dialogs';
@@ -47,6 +49,7 @@ async function addOnlineMapDialog(t: Translator): Promise<OnlineMap | null> {
   const name = h('input', { type: 'text', class: 'field', maxlength: 200, 'aria-label': t('maps.addOnline.name') });
   const url = h('input', { type: 'url', class: 'field', maxlength: 500, placeholder: 'https://…/{z}/{x}/{y}.png', 'aria-label': t('maps.addOnline.url'), autocapitalize: 'off', spellcheck: 'false' });
   const maxZoom = h('input', { type: 'number', class: 'field', min: 1, max: 22, value: 19, 'aria-label': t('maps.addOnline.maxZoom') });
+  const subdomains = h('input', { type: 'text', class: 'field', maxlength: 8, value: 'abc', autocapitalize: 'off', spellcheck: 'false', 'aria-label': t('maps.addOnline.subdomains') });
   const error = h('p', { class: 'warn', role: 'alert', hidden: true });
   const reasons = { https: 'maps.url.https', placeholders: 'maps.url.placeholders', host: 'maps.url.host', format: 'maps.url.format' } as const;
   for (;;) {
@@ -56,6 +59,7 @@ async function addOnlineMapDialog(t: Translator): Promise<OnlineMap | null> {
         h('label', {}, t('maps.addOnline.name'), name),
         h('label', {}, t('maps.addOnline.url'), url),
         h('label', {}, t('maps.addOnline.maxZoom'), maxZoom),
+        h('label', {}, t('maps.addOnline.subdomains'), subdomains),
         h('p', { class: 'muted' }, t('maps.addOnline.help')),
         error,
       ],
@@ -67,7 +71,12 @@ async function addOnlineMapDialog(t: Translator): Promise<OnlineMap | null> {
     );
     if (r !== 'save') return null;
     const check = checkTileUrl(url.value);
-    if (check.ok) return newOnlineMap(newId(), name.value, check.template, Number(maxZoom.value) || 19);
+    if (check.ok && !SUBDOMAINS_RE.test(subdomains.value.trim())) {
+      error.textContent = t('maps.url.subdomains');
+      error.hidden = false;
+      continue;
+    }
+    if (check.ok) return newOnlineMap(newId(), name.value, check.template, Number(maxZoom.value) || 19, subdomains.value.trim());
     // Reopen with the entered values and the reason, instead of silently discarding input.
     error.textContent = t(reasons[check.reason]);
     error.hidden = false;
@@ -280,6 +289,8 @@ export function createSheet(app: App, closeMap: () => void): Sheet {
         })),
       );
 
+    const cacheSection = await cacheSectionFor(base.kind === 'online' ? online.find((m) => m.id === base.id) ?? null : null, base.kind === 'online' && base.id.startsWith('builtin-'));
+
     return [
       h('h3', {}, t('maps.base')),
       h('ul', { class: 'list' }, ...baseRows),
@@ -288,9 +299,48 @@ export function createSheet(app: App, closeMap: () => void): Sheet {
         offlineMapsSupported() ? btn(t('maps.import'), doImport) : null,
       ),
       offlineMapsSupported() ? progress : h('p', { class: 'muted' }, t('maps.unsupported')),
+      ...cacheSection,
       h('h3', {}, t('maps.dem')),
       list(demRows),
     ].filter((n): n is HTMLElement => n !== null);
+  }
+
+  /** Cache size/limit/clear, plus area download when the active base map is a user-added online source. */
+  async function cacheSectionFor(activeCustom: OnlineMap | null, activeIsBuiltin: boolean): Promise<HTMLElement[]> {
+    const present = (nodes: (HTMLElement | null)[]): HTMLElement[] => nodes.filter((n): n is HTMLElement => n !== null);
+    const { t } = app;
+    if (!tileCacheSupported()) return [h('h3', {}, t('maps.cache.title')), h('p', { class: 'muted' }, t('maps.cache.unsupported'))];
+    let sizeText = '—';
+    try {
+      sizeText = formatBytes((await OnlineTiles.stats()).sizeBytes);
+    } catch {
+      // stats are informational; the rest of the section still works
+    }
+    const stored = await app.db.get('meta', 'tileCacheLimitMb');
+    const limit = typeof stored === 'number' ? stored : DEFAULT_TILE_CACHE_MB;
+    const select = h('select', { class: 'field', 'aria-label': t('maps.cache.limit') },
+      ...TILE_CACHE_LIMITS_MB.map((mb) => h('option', { value: String(mb), selected: mb === limit }, mb >= 1000 ? `${mb / 1000} GB` : `${mb} MB`)),
+    );
+    select.addEventListener('change', async () => {
+      await app.db.put('meta', Number(select.value), 'tileCacheLimitMb');
+      await app.refresh();
+    });
+    return present([
+      h('h3', {}, t('maps.cache.title')),
+      h('p', { class: 'muted' }, t('maps.cache.info')),
+      h('p', {}, t('maps.cache.used', { size: sizeText })),
+      h('label', {}, t('maps.cache.limit'), select),
+      h('div', { class: 'toolbar' },
+        btn(t('maps.cache.clear'), async () => {
+          if (!(await confirmDialog(t, t('maps.cache.confirmClear'), t('maps.cache.clear')))) return;
+          await OnlineTiles.clear();
+          toast(t('maps.cache.cleared'));
+          await render();
+        }),
+        activeCustom ? btn(`⬇ ${t('maps.download')}`, () => downloadVisibleArea(app, activeCustom), 'primary') : null,
+      ),
+      activeIsBuiltin ? h('p', { class: 'muted' }, t('maps.download.builtinHint')) : null,
+    ]);
   }
 
   async function backupTab(): Promise<(Node | null)[]> {

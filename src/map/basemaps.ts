@@ -17,7 +17,7 @@ export interface BuiltinBasemap {
 }
 
 export const OPENTOPOMAP: BuiltinBasemap = {
-  id: 'builtin:opentopomap',
+  id: 'builtin-opentopomap',
   name: 'OpenTopoMap (topografska)',
   urlTemplate: 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',
   subdomains: 'abc',
@@ -54,16 +54,27 @@ export function checkTileUrl(input: string): UrlCheck {
   return { ok: true, template };
 }
 
-export function newOnlineMap(id: string, name: string, template: string, maxZoom: number, now = Date.now()): OnlineMap {
+export const SUBDOMAINS_RE = /^[A-Za-z0-9]{1,8}$/;
+
+export function newOnlineMap(id: string, name: string, template: string, maxZoom: number, subdomains = 'abc', now = Date.now()): OnlineMap {
   const host = new URL(template.replace(/\{(-?[a-z]+)\}/gi, '0')).hostname;
   return {
     id,
     name: name.trim().slice(0, 200) || host,
     urlTemplate: template,
     maxZoom: Math.max(1, Math.min(22, Math.round(maxZoom))),
+    ...(SUBDOMAINS_RE.test(subdomains) && subdomains !== 'abc' ? { subdomains } : {}),
     attribution: host,
     createdAt: now,
   };
+}
+
+/** Every online source that may be requested; the native tile cache only serves registered ones. */
+export function cacheableSources(online: readonly OnlineMap[]): { id: string; urlTemplate: string; subdomains: string }[] {
+  return [
+    ...BUILTIN_BASEMAPS.map((b) => ({ id: b.id, urlTemplate: b.urlTemplate, subdomains: b.subdomains })),
+    ...online.map((m) => ({ id: m.id, urlTemplate: m.urlTemplate, subdomains: m.subdomains ?? 'abc' })),
+  ];
 }
 
 
@@ -81,7 +92,7 @@ export function resolveBase(
   if (builtin) return { kind: 'online', ...pickBuiltin(builtin) };
   const custom = online.find((m) => m.id === activeId);
   if (custom) {
-    return { kind: 'online', id: custom.id, urlTemplate: custom.urlTemplate, subdomains: 'abc', maxNativeZoom: custom.maxZoom, attribution: custom.attribution };
+    return { kind: 'online', id: custom.id, urlTemplate: custom.urlTemplate, subdomains: custom.subdomains ?? 'abc', maxNativeZoom: custom.maxZoom, attribution: custom.attribution };
   }
   const off = offline.find((m) => m.id === activeId && m.kind === 'raster');
   if (off) return { kind: 'offline', map: off };

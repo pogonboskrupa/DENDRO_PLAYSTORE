@@ -66,6 +66,7 @@ export const onlineMapSchema = z.object({
   name: text(200),
   urlTemplate: z.string().refine((u) => checkTileUrl(u).ok, 'invalid tile URL'),
   maxZoom: z.number().int().min(1).max(22),
+  subdomains: z.string().regex(/^[A-Za-z0-9]{1,8}$/).exactOptional(),
   attribution: text(500),
   createdAt: time,
 }) satisfies z.ZodType<OnlineMap>;

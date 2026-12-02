@@ -84,6 +84,8 @@ export interface OnlineMap {
   /** https URL with {z}/{x}/{y} (or {-y}); optional {s} subdomain placeholder. */
   readonly urlTemplate: string;
   readonly maxZoom: number;
+  /** Characters substituted for {s}; default 'abc'. Google-style servers use '0123'. */
+  readonly subdomains?: string;
   readonly attribution: string;
   readonly createdAt: number;
 }
@@ -108,7 +110,7 @@ export interface GeoJsonFeatureCollection {
   readonly features: readonly GeoJsonFeature[];
 }
 
-export type MetaKey = 'lastBackupAt' | 'installedAt' | 'activeBaseMap' | 'activeDem';
+export type MetaKey = 'lastBackupAt' | 'installedAt' | 'activeBaseMap' | 'activeDem' | 'tileCacheLimitMb';
 
 export interface AppDb extends DBSchema {
   tracks: { key: string; value: Track; indexes: { byUpdated: number } };

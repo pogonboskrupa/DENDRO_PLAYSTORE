@@ -11,6 +11,7 @@ import { DemSampler, imageTileLoader } from './map/dem';
 import { resolveBase } from './map/basemaps';
 import { createMap, type MapLabels } from './map/map';
 import { reconcileOfflineMaps } from './map/offlineMaps';
+import { DEFAULT_TILE_CACHE_MB, registerOnlineSources } from './map/onlineCache';
 import { Recorder } from './rec/recorder';
 import { type App, describeError } from './app/context';
 import { MeasureMode } from './app/measureMode';
@@ -50,7 +51,11 @@ async function drawOverlays(app: App, drawnLayers: Set<string>): Promise<void> {
 
   const maps = await db.getAll('maps');
   const baseId = await db.get('meta', 'activeBaseMap');
-  view.setBase(resolveBase(typeof baseId === 'string' ? baseId : undefined, await db.getAll('onlineMaps'), maps));
+  const online = await db.getAll('onlineMaps');
+  const limit = await db.get('meta', 'tileCacheLimitMb');
+  // Must finish before the layer is created, so its tile URLs already go through the cache.
+  await registerOnlineSources(online, typeof limit === 'number' ? limit : DEFAULT_TILE_CACHE_MB);
+  view.setBase(resolveBase(typeof baseId === 'string' ? baseId : undefined, online, maps));
   const demKey = await db.get('meta', 'activeDem');
   const dem = maps.find((m) => m.id === demKey && m.kind === 'dem');
   if (!dem) app.dem = null;

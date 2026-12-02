@@ -4,6 +4,8 @@ import type { Fix } from '../core/platform/location';
 import type { GeoJsonFeatureCollection, LatLonPoint, Measurement, OfflineMap, Waypoint } from '../core/storage/schema';
 import { h } from '../ui/h';
 import { escapeHtml, tileUrlTemplate } from './offlineMaps';
+import { onlineTileTemplate } from './onlineCache';
+import type { Bounds } from './tileMath';
 
 // Geographic centre of BiH; used only until the first fix or saved view exists.
 const DEFAULT_VIEW: L.LatLngTuple = [44.0, 17.8];
@@ -47,6 +49,7 @@ export interface MapView {
   setLabels(labels: MapLabels): void;
   fitTo(points: readonly LatLonPoint[]): void;
   center(): LatLonPoint;
+  viewport(): { bounds: Bounds; zoom: number };
   readonly draft: L.LayerGroup;
   destroy(): void;
 }
@@ -89,7 +92,7 @@ export function createMap(container: HTMLElement, initialLabels: MapLabels): Map
     );
     map.attributionControl.addAttribution(baseAttribution);
     if (source.kind === 'online') {
-      base = L.tileLayer(source.urlTemplate, {
+      base = L.tileLayer(onlineTileTemplate(source.id, source.urlTemplate), {
         subdomains: source.subdomains || 'abc',
         maxNativeZoom: source.maxNativeZoom,
         maxZoom: 20,
@@ -189,6 +192,10 @@ export function createMap(container: HTMLElement, initialLabels: MapLabels): Map
     center() {
       const c = map.getCenter();
       return { lat: c.lat, lon: c.lng };
+    },
+    viewport() {
+      const b = map.getBounds();
+      return { bounds: { west: b.getWest(), south: b.getSouth(), east: b.getEast(), north: b.getNorth() }, zoom: map.getZoom() };
     },
     destroy() {
       map.remove();

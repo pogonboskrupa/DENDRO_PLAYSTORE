@@ -66,7 +66,15 @@ Tooltips/popups dobijaju DOM elemente (`ui/h.ts`, samo `textContent`); atribucij
 - CSP: `img-src` dozvoljava `https:` (samo slike); `script-src`/`connect-src`/`default-src` ostaju lokalni — `check:policy` to provjerava.
 - Privatnost: tile serveri vide IP i područje koje se gleda. Data safety: lokacija/podaci korisnika se ne šalju; online podloge treba opisati u politici privatnosti.
 - OpenTopoMap traži umjerenu upotrebu. Kod većeg broja korisnika preći na plaćenog provajdera (MapTiler i sl.) — mijenja se samo `src/map/basemaps.ts`.
-- Online pločice se ne keširaju za offline rad; za teren bez signala i dalje služe MBTiles karte.
+- Online pločice se keširaju za offline rad (D17); za potpuno offline područje i dalje služe MBTiles karte.
 
 ## D16 — Bosanski je zadani jezik
 Aplikacija se uvijek otvara na bosanskom, bez obzira na jezik telefona; engleski je izbor u Postavkama. Sve greške imaju stabilne kodove (ImportError, native plugin kodovi, geolokacija) i prevode se — korisnik ne vidi engleske tehničke poruke osim u zagradi kod neočekivanih grešaka.
+
+## D17 — Keš online karata je native (proxy iza WebView-a)
+**Odluka:** online pločice se traže sa `https://localhost/_online_tiles/<izvor>/{z}/{x}/{y}`; `TileWebViewClient` ih servira iz `OnlineTileService` (disk keš → mreža → zastarjela kopija). Izvori se prijavljuju pluginu (`OnlineTiles.registerSources`) iz JS-a pri svakom `refresh()`.
+**Zašto native, a ne `fetch` + Cache API u JS-u:** CSP `connect-src` mora ostati lokalni (policy provjera to garantuje), a tile serveri ne šalju CORS zaglavlja pa se odgovori ne bi mogli čitati. Ovako CSP ostaje nepromijenjen, radi za svaki izvor i keš preživi restart.
+**Pravila keša:** svježina 7 dana (kako serveri traže), nakon toga se pokuša osvježiti, a **ako nema mreže, servira se zastarjela pločica** (bolje nego prazno). 404/410 se ne kešira. Nakon 3 uzastopna mrežna pada, 15 s se ne pokušava mreža (telefon bez signala ne čeka timeout za svaku pločicu). Najviše 4 paralelna zahtjeva; `User-Agent` identifikuje aplikaciju.
+**Ograničenje:** zadano 500 MB (200 MB – 2 GB u Postavkama); briše se najstarije preuzeto. Izvor mora biti https i javni DNS host (ne localhost/IP/`.local`) — provjerava se i u JS-u i natively.
+**Preuzimanje područja unaprijed:** samo za izvore koje korisnik sam doda, najviše 2500 pločica po preuzimanju, 2 paralelna zahtjeva, uz upozorenje o uslovima korištenja. Za ugrađeni OpenTopoMap nije ponuđeno: server traži umjerenu upotrebu, a masovno preuzimanje je tipično zabranjeno. Za potpuno offline rad služi MBTiles.
+**Auto Backup:** `online-tiles/` i `maps/` su isključeni iz Android backupa (`backup_rules.xml`, `data_extraction_rules.xml`). Ranije (Faza 2) `maps/` nije bio isključen: veliki MBTiles bi premašio kvotu od 25 MB i **onemogućio backup svih podataka, uključujući tragove i fotografije**.

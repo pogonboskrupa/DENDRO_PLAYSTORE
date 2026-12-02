@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android < 12. Large re-creatable data must stay out of Auto Backup: the quota is 25 MB and
+     exceeding it silently disables backup of EVERYTHING, including tracks and photos. -->
+<full-backup-content>
+    <exclude domain="file" path="maps" />
+    <exclude domain="file" path="online-tiles" />
+</full-backup-content>

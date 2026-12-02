@@ -27,8 +27,9 @@ public class TileWebViewClient extends BridgeWebViewClient {
     public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
         Uri url = request.getUrl();
         String path = url.getPath();
-        if (path != null && path.startsWith(TileMath.PATH_PREFIX) && "localhost".equals(url.getHost())) {
-            return serve(path);
+        if (path != null && "localhost".equals(url.getHost())) {
+            if (path.startsWith(TileMath.PATH_PREFIX)) return serve(path);
+            if (path.startsWith(TileUrl.PROXY_PREFIX)) return serveOnline(path);
         }
         return super.shouldInterceptRequest(view, request);
     }
@@ -43,6 +44,17 @@ public class TileWebViewClient extends BridgeWebViewClient {
         Map<String, String> headers = new HashMap<>();
         // Map ids are immutable (re-import = new id), so tiles never change.
         headers.put("Cache-Control", "public, max-age=31536000, immutable");
+        return new WebResourceResponse(TileMath.sniffMime(data), null, 200, "OK", headers, new ByteArrayInputStream(data));
+    }
+
+    private WebResourceResponse serveOnline(String path) {
+        TileUrl.Request req = TileUrl.parse(path);
+        if (req == null) return empty(400, "Bad Request");
+        byte[] data = OnlineTiles.get(bridge.getContext()).serve(req.mapId, req.z, req.x, req.y);
+        if (data == null) return empty(404, "Not Found");
+        Map<String, String> headers = new HashMap<>();
+        // Short: freshness is decided by OnlineTileService, not by the WebView HTTP cache.
+        headers.put("Cache-Control", "private, max-age=600");
         return new WebResourceResponse(TileMath.sniffMime(data), null, 200, "OK", headers, new ByteArrayInputStream(data));
     }
 

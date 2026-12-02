@@ -146,6 +146,13 @@ test('adds a custom online map by URL, rejecting invalid input first', async ({ 
   await page.getByRole('button', { name: /Add online map/ }).click();
   let dlg = page.locator('dialog[open]');
   await dlg.getByLabel('Name').fill('Satelit');
+  await expect(dlg.getByLabel('Subdomains for {s}')).toHaveValue('abc');
+  await dlg.getByLabel('Subdomains for {s}').fill('bad subs');
+  await dlg.getByLabel('Tile URL (XYZ)').fill('https://tiles.example.com/{z}/{x}/{y}.jpg');
+  await dlg.getByRole('button', { name: 'Save' }).click();
+  dlg = page.locator('dialog[open]');
+  await expect(dlg.getByRole('alert')).toContainText('Subdomains may contain only letters and digits');
+  await dlg.getByLabel('Subdomains for {s}').fill('abc');
   await dlg.getByLabel('Tile URL (XYZ)').fill('http://tiles.example.com/{z}/{x}/{y}.jpg');
   await dlg.getByRole('button', { name: 'Save' }).click();
   dlg = page.locator('dialog[open]');
@@ -160,8 +167,17 @@ test('adds a custom online map by URL, rejecting invalid input first', async ({ 
 
   // Explicit "no base map" sticks across reloads.
   await page.getByRole('radio', { name: 'No base map' }).check();
+  // The choice is saved asynchronously; wait for its visible effect before reloading.
+  await expect(page.locator('.leaflet-control-attribution')).toContainText('No base map');
   await page.reload();
   await openTab(page, 'Maps');
   await expect(page.getByRole('radio', { name: 'No base map' })).toBeChecked();
   await page.screenshot({ path: 'test-results/maps-tab.png' });
+});
+
+test('explains that the tile cache needs the Android app when run in a browser', async ({ page }) => {
+  await openTab(page, 'Maps');
+  await expect(page.getByRole('heading', { name: 'Online map cache' })).toBeVisible();
+  await expect(page.getByText('Online map caching works only in the Android app.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Clear cache' })).toHaveCount(0);
 });

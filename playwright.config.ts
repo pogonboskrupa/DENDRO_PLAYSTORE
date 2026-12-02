@@ -9,7 +9,7 @@ export default defineConfig({
     ...devices['Pixel 7'],
   },
   webServer: {
-    command: 'npm run preview',
+    command: 'npm run preview -- --bypass-lock',
     url: 'http://localhost:4173',
     reuseExistingServer: !process.env['CI'],
   },
