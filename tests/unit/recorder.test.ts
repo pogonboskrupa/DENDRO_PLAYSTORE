@@ -42,17 +42,17 @@ describe('Recorder', () => {
     await rec.start(params);
     expect(rec.isRecording).toBe(true);
     expect(loc.running).toBe(true);
-    loc.emit({ lat: 44, lon: 16, t: 1, acc: 5 });
-    loc.emit({ lat: 44, lon: 16, t: 2, acc: 500 }); // inaccurate
-    loc.emit({ lat: 44.1, lon: 16.1, t: 1, acc: 5 }); // replay
-    loc.emit({ lat: 44.2, lon: 16.2, t: 3, acc: 5 });
+    loc.emit({ lat: 44, lon: 16, t: 1000, acc: 5 });
+    loc.emit({ lat: 44.001, lon: 16, t: 2000, acc: 500 }); // inaccurate
+    loc.emit({ lat: 44.001, lon: 16, t: 1000, acc: 5 }); // replay
+    loc.emit({ lat: 44.001, lon: 16, t: 30_000, acc: 5 });
     await rec.stop();
 
     expect(loc.running).toBe(false);
     expect(loc.listener).toBeNull();
     const [track] = await listTracks(db);
     expect(track).toBeDefined();
-    expect((await getTrackPoints(db, track!.id)).map((p) => p.t)).toEqual([1, 3]);
+    expect((await getTrackPoints(db, track!.id)).map((p) => p.t)).toEqual([1000, 30_000]);
     expect(seen).toHaveLength(2);
     db.close();
   });

@@ -1,7 +1,7 @@
 import type { PluginListenerHandle } from '@capacitor/core';
 import type { AppDatabase } from '../core/storage/db';
 import type { BgLocationPlugin, Fix } from '../core/platform/location';
-import { acceptFix } from './fixFilter';
+import { TrackFilter } from './trackFilter';
 import { appendFix, createTrack } from './trackRepo';
 
 export interface RecorderDeps {
@@ -20,7 +20,7 @@ export interface StartParams {
 export class Recorder {
   private listener: PluginListenerHandle | null = null;
   private trackId: string | null = null;
-  private last: Fix | null = null;
+  private filter = new TrackFilter();
   // Serialises writes so points land in arrival order even if IndexedDB is slow.
   private queue: Promise<void> = Promise.resolve();
 
@@ -34,7 +34,7 @@ export class Recorder {
     if (this.isRecording) return;
     const track = await createTrack(this.deps.db, params.trackName);
     this.trackId = track.id;
-    this.last = null;
+    this.filter = new TrackFilter();
     try {
       this.listener = await this.deps.location.addListener('fix', (fix) => this.handle(fix));
       await this.deps.location.start({
@@ -61,8 +61,7 @@ export class Recorder {
 
   private handle(fix: Fix): void {
     const trackId = this.trackId;
-    if (!trackId || !acceptFix(fix, this.last)) return;
-    this.last = fix;
+    if (!trackId || !this.filter.push(fix).accept) return;
     this.deps.onFix(fix);
     this.queue = this.queue
       .then(() => appendFix(this.deps.db, trackId, fix))
