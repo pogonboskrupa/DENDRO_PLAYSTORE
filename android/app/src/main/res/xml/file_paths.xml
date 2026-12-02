@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Minimal FileProvider surface: camera capture temp files (Capacitor file chooser) and
+     share exports. Never expose all of external storage. -->
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
-    <external-path name="my_images" path="." />
-    <cache-path name="my_cache_images" path="." />
+    <external-files-path name="camera" path="Pictures/" />
+    <cache-path name="export" path="export/" />
 </paths>
