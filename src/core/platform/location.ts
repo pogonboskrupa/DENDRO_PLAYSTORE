@@ -9,6 +9,15 @@ export interface Fix {
   readonly ele?: number;
 }
 
+/** A fix as persisted in the native journal. seq is gap-free and monotonic per track. */
+export interface JournalFix extends Fix {
+  readonly seq: number;
+}
+
+export interface LiveFix extends JournalFix {
+  readonly trackId: string;
+}
+
 export interface LocationPermissionStatus {
   readonly location: PermissionState;
   /** Android 13+: without it the foreground-service notification is hidden, not blocked. */
@@ -16,22 +25,36 @@ export interface LocationPermissionStatus {
 }
 
 export interface StartOptions {
+  readonly trackId: string;
   readonly minIntervalMs: number;
   readonly minDistanceM: number;
   readonly notificationTitle: string;
   readonly notificationText: string;
 }
 
+export interface RecordingStatus {
+  /** Service is recording right now. */
+  readonly active: boolean;
+  /** A recording was in progress but the service is gone (reboot, force-stop). */
+  readonly interrupted: boolean;
+  /** Track whose journal may hold fixes not yet in IndexedDB. */
+  readonly trackId: string | null;
+}
+
 /**
- * Native: foreground service (foregroundServiceType="location") so recording survives a locked
- * screen WITHOUT ACCESS_BACKGROUND_LOCATION. Web: navigator.geolocation, for dev/e2e only.
+ * Native: foreground service (foregroundServiceType="location") writing every fix to an on-disk
+ * journal before notifying JS, so nothing is lost while the WebView is dead.
+ * Web: navigator.geolocation + localStorage journal, for dev and e2e only.
  */
 export interface BgLocationPlugin {
   checkPermissions(): Promise<LocationPermissionStatus>;
   requestPermissions(): Promise<LocationPermissionStatus>;
   start(options: StartOptions): Promise<void>;
   stop(): Promise<void>;
-  addListener(event: 'fix', listener: (fix: Fix) => void): Promise<PluginListenerHandle>;
+  getStatus(): Promise<RecordingStatus>;
+  readJournal(options: { trackId: string; afterSeq: number; limit?: number }): Promise<{ fixes: JournalFix[] }>;
+  clearJournal(options: { trackId: string }): Promise<void>;
+  addListener(event: 'fix', listener: (fix: LiveFix) => void): Promise<PluginListenerHandle>;
 }
 
 export const toFix = (p: GeolocationPosition): Fix => ({
@@ -42,8 +65,35 @@ export const toFix = (p: GeolocationPosition): Fix => ({
   ...(p.coords.altitude !== null ? { ele: p.coords.altitude } : {}),
 });
 
+const WEB_KEY = 'bih-sumar.dev.bglocation';
+
+interface WebState {
+  active: boolean;
+  trackId: string | null;
+  journal: JournalFix[];
+}
+
+/** Mirrors the native semantics, incl. "interrupted" after a reload (= process death). */
 class BgLocationWeb extends WebPlugin implements BgLocationPlugin {
   private watchId: number | null = null;
+
+  private load(): WebState {
+    try {
+      const raw = localStorage.getItem(WEB_KEY);
+      const s = raw ? (JSON.parse(raw) as Partial<WebState>) : {};
+      return { active: s.active === true, trackId: s.trackId ?? null, journal: Array.isArray(s.journal) ? s.journal : [] };
+    } catch {
+      return { active: false, trackId: null, journal: [] };
+    }
+  }
+
+  private save(s: WebState): void {
+    try {
+      localStorage.setItem(WEB_KEY, JSON.stringify(s));
+    } catch {
+      // dev-only fallback; ignore quota errors
+    }
+  }
 
   async checkPermissions(): Promise<LocationPermissionStatus> {
     try {
@@ -55,15 +105,22 @@ class BgLocationWeb extends WebPlugin implements BgLocationPlugin {
   }
 
   async requestPermissions(): Promise<LocationPermissionStatus> {
-    // The browser prompts on first geolocation use; nothing to request up front.
     return this.checkPermissions();
   }
 
   async start(options: StartOptions): Promise<void> {
     if (this.watchId !== null) return;
     if (!('geolocation' in navigator)) throw this.unavailable('Geolocation not supported');
+    this.save({ active: true, trackId: options.trackId, journal: [] });
     this.watchId = navigator.geolocation.watchPosition(
-      (p) => this.notifyListeners('fix', toFix(p)),
+      (p) => {
+        const s = this.load();
+        if (!s.active || !s.trackId) return;
+        const fix: JournalFix = { ...toFix(p), seq: (s.journal[s.journal.length - 1]?.seq ?? 0) + 1 };
+        s.journal.push(fix);
+        this.save(s);
+        this.notifyListeners('fix', { ...fix, trackId: s.trackId });
+      },
       () => undefined,
       { enableHighAccuracy: true, maximumAge: options.minIntervalMs },
     );
@@ -72,6 +129,25 @@ class BgLocationWeb extends WebPlugin implements BgLocationPlugin {
   async stop(): Promise<void> {
     if (this.watchId !== null) navigator.geolocation.clearWatch(this.watchId);
     this.watchId = null;
+    this.save({ ...this.load(), active: false });
+  }
+
+  async getStatus(): Promise<RecordingStatus> {
+    const s = this.load();
+    const running = this.watchId !== null;
+    return { active: s.active && running, interrupted: s.active && !running, trackId: s.trackId };
+  }
+
+  async readJournal(o: { trackId: string; afterSeq: number; limit?: number }): Promise<{ fixes: JournalFix[] }> {
+    const s = this.load();
+    if (s.trackId !== o.trackId) return { fixes: [] };
+    return { fixes: s.journal.filter((f) => f.seq > o.afterSeq).slice(0, o.limit ?? 5000) };
+  }
+
+  async clearJournal(o: { trackId: string }): Promise<void> {
+    const s = this.load();
+    if (s.active && s.trackId === o.trackId && this.watchId !== null) throw new Error('Recording still active');
+    if (s.trackId === o.trackId) this.save({ active: false, trackId: null, journal: [] });
   }
 }
 

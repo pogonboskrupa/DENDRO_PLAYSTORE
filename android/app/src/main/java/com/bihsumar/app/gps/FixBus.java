@@ -1,16 +1,14 @@
 package com.bihsumar.app.gps;
 
-import android.location.Location;
 import androidx.annotation.Nullable;
 
 /**
- * Hands fixes from LocationService to the plugin without exporting a broadcast.
- * Phase 2 adds a native on-disk journal so fixes survive while no listener is attached
- * (WebView killed, activity destroyed) and are replayed on the next start.
+ * Live hand-off from LocationService to the plugin, in-process only (no exported broadcast).
+ * Loss here is harmless: every fix is already in FixJournal, and JS fills gaps by seq.
  */
 public final class FixBus {
     public interface Listener {
-        void onFix(Location location);
+        void onFix(String trackId, JournalFix fix);
     }
 
     @Nullable private static volatile Listener listener;
@@ -21,8 +19,8 @@ public final class FixBus {
         listener = l;
     }
 
-    static void publish(Location location) {
+    static void publish(String trackId, JournalFix fix) {
         Listener l = listener;
-        if (l != null) l.onFix(location);
+        if (l != null) l.onFix(trackId, fix);
     }
 }

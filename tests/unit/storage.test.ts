@@ -23,9 +23,9 @@ describe('migrations', () => {
     expect(() => pendingMigrations(0, 2, [() => undefined])).toThrow(RangeError);
   });
 
-  it('creates the v1 stores', async () => {
+  it('creates all stores', async () => {
     const db = await freshDb();
-    expect([...db.objectStoreNames].sort()).toEqual(['meta', 'trackPoints', 'tracks', 'waypoints']);
+    expect([...db.objectStoreNames].sort()).toEqual(['layers', 'maps', 'measurements', 'meta', 'trackPoints', 'tracks', 'waypoints']);
     db.close();
   });
 });
@@ -51,5 +51,24 @@ describe('trackRepo', () => {
     await expect(appendFix(db, 'missing', { lat: 0, lon: 0, t: 1 })).rejects.toThrow('Unknown track');
     expect(await db.count('trackPoints')).toBe(0);
     db.close();
+  });
+});
+
+describe('migration v1 → v2', () => {
+  it('keeps existing data and adds the seq index', async () => {
+    const name = `mig-${Date.now()}`;
+    const v1 = await openAppDb(name, migrations.slice(0, 1));
+    await v1.add('tracks', { id: 'a', name: 'old', createdAt: 1, updatedAt: 1 });
+    await v1.add('trackPoints', { trackId: 'a', t: 1, lat: 44, lon: 17 });
+    v1.close();
+
+    const v2 = await openAppDb(name);
+    expect(v2.version).toBe(2);
+    expect(await v2.get('tracks', 'a')).toMatchObject({ name: 'old' });
+    expect(await v2.count('trackPoints')).toBe(1);
+    expect([...v2.objectStoreNames]).toEqual(expect.arrayContaining(['measurements', 'layers', 'maps']));
+    await appendFix(v2, 'a', { lat: 44.1, lon: 17, t: 2 }, 1);
+    expect(await appendFix(v2, 'a', { lat: 44.2, lon: 17, t: 3 }, 1)).toBe(false);
+    v2.close();
   });
 });

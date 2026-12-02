@@ -20,6 +20,13 @@ export const migrations: readonly Migration[] = [
     db.createObjectStore('waypoints', { keyPath: 'id' }).createIndex('byCreated', 'createdAt');
     db.createObjectStore('meta');
   },
+  // v2 — journal seq for crash recovery; measurements, imported layers, offline maps
+  (db, tx) => {
+    tx.objectStore('trackPoints').createIndex('byTrackSeq', ['trackId', 'seq'], { unique: true });
+    db.createObjectStore('measurements', { keyPath: 'id' }).createIndex('byCreated', 'createdAt');
+    db.createObjectStore('layers', { keyPath: 'id' });
+    db.createObjectStore('maps', { keyPath: 'id' });
+  },
 ];
 
 export const SCHEMA_VERSION = migrations.length;

@@ -2,9 +2,10 @@ package com.bihsumar.app.gps;
 
 import android.Manifest;
 import android.content.Intent;
-import android.location.Location;
 import android.os.Build;
+import android.util.Log;
 import androidx.core.content.ContextCompat;
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
@@ -13,6 +14,7 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -41,14 +43,24 @@ public class BgLocationPlugin extends Plugin {
         FixBus.setListener(null);
     }
 
-    private void emit(Location l) {
-        JSObject fix = new JSObject();
-        fix.put("lat", l.getLatitude());
-        fix.put("lon", l.getLongitude());
-        fix.put("t", l.getTime());
-        if (l.hasAccuracy()) fix.put("acc", (double) l.getAccuracy());
-        if (l.hasAltitude()) fix.put("ele", l.getAltitude());
-        notifyListeners("fix", fix);
+    private static final String TAG = "BgLocation";
+    private static final int MAX_READ = 5000;
+
+    private static JSObject toJs(JournalFix f) {
+        JSObject o = new JSObject();
+        o.put("seq", f.seq);
+        o.put("t", f.t);
+        o.put("lat", f.lat);
+        o.put("lon", f.lon);
+        if (f.acc != null) o.put("acc", f.acc.doubleValue());
+        if (f.ele != null) o.put("ele", f.ele.doubleValue());
+        return o;
+    }
+
+    private void emit(String trackId, JournalFix fix) {
+        JSObject o = toJs(fix);
+        o.put("trackId", trackId);
+        notifyListeners("fix", o);
     }
 
     private JSObject status() {
@@ -94,22 +106,83 @@ public class BgLocationPlugin extends Plugin {
             call.reject("Location permission not granted", "PERMISSION_DENIED");
             return;
         }
-        long interval = Math.max(500L, call.getLong("minIntervalMs", 1000L));
-        float distance = Math.max(0f, call.getFloat("minDistanceM", 0f));
-        Intent intent = LocationService.startIntent(
-            getContext(), interval, distance,
-            call.getString("notificationTitle", ""), call.getString("notificationText", ""));
+        String trackId = call.getString("trackId");
+        if (!FixJournal.isSafeId(trackId)) {
+            call.reject("Invalid trackId", "INVALID_ARGUMENT");
+            return;
+        }
+        RecordingState state = new RecordingState(
+            true, trackId,
+            Math.max(500L, call.getLong("minIntervalMs", 1000L)),
+            Math.max(0f, call.getFloat("minDistanceM", 0f)),
+            call.getString("notificationTitle", ""),
+            call.getString("notificationText", ""));
+        state.save(getContext());
         try {
-            ContextCompat.startForegroundService(getContext(), intent);
+            ContextCompat.startForegroundService(getContext(), LocationService.startIntent(getContext()));
             call.resolve();
         } catch (IllegalStateException | SecurityException e) {
+            state.withActive(false).save(getContext());
             call.reject("Could not start location service", "START_FAILED", e);
         }
     }
 
     @PluginMethod
     public void stop(PluginCall call) {
+        // Persist inactive BEFORE stopping, or a sticky restart could resume the recording.
+        RecordingState.load(getContext()).withActive(false).save(getContext());
         getContext().stopService(new Intent(getContext(), LocationService.class));
+        call.resolve();
+    }
+
+    /** active=false with a trackId means: a session ended (or was interrupted) and its journal may hold unsynced fixes. */
+    @PluginMethod
+    public void getStatus(PluginCall call) {
+        RecordingState state = RecordingState.load(getContext());
+        JSObject o = new JSObject();
+        o.put("active", state.active && LocationService.isRunning());
+        o.put("interrupted", state.active && !LocationService.isRunning());
+        o.put("trackId", state.trackId);
+        call.resolve(o);
+    }
+
+    @PluginMethod
+    public void readJournal(PluginCall call) {
+        String trackId = call.getString("trackId");
+        if (!FixJournal.isSafeId(trackId)) {
+            call.reject("Invalid trackId", "INVALID_ARGUMENT");
+            return;
+        }
+        long after = call.getLong("afterSeq", 0L);
+        int limit = Math.min(MAX_READ, Math.max(1, call.getInt("limit", MAX_READ)));
+        // Disk I/O off the bridge thread's critical path is fine here: Capacitor runs plugin calls on a background handler.
+        try {
+            JSArray arr = new JSArray();
+            for (JournalFix f : FixJournal.read(LocationService.journalDir(getContext()), trackId, after, limit)) arr.put(toJs(f));
+            JSObject o = new JSObject();
+            o.put("fixes", arr);
+            call.resolve(o);
+        } catch (IOException e) {
+            Log.e(TAG, "readJournal failed", e);
+            call.reject("Journal read failed", "IO_ERROR", e);
+        }
+    }
+
+    /** Called by JS once every journal fix is safely in IndexedDB. Refuses to clear an active recording. */
+    @PluginMethod
+    public void clearJournal(PluginCall call) {
+        String trackId = call.getString("trackId");
+        if (!FixJournal.isSafeId(trackId)) {
+            call.reject("Invalid trackId", "INVALID_ARGUMENT");
+            return;
+        }
+        RecordingState state = RecordingState.load(getContext());
+        if (state.active && trackId.equals(state.trackId)) {
+            call.reject("Recording still active", "ACTIVE");
+            return;
+        }
+        FixJournal.delete(LocationService.journalDir(getContext()), trackId);
+        if (trackId.equals(state.trackId)) RecordingState.cleared().save(getContext());
         call.resolve();
     }
 }

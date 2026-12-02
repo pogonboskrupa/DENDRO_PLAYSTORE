@@ -25,5 +25,9 @@ export const en: Record<MessageKey, string> = {
   'rec.notificationText': 'Location is being recorded on this device.',
   'rec.permissionDenied': 'Recording needs location permission.',
   'rec.saveError': 'Point not saved: {reason}',
+  'rec.resumed': 'Recording continues ({count} points recovered).',
+  'rec.recovered': 'Recording was interrupted. Track saved ({count} points recovered).',
+  'rec.paused': 'Paused — no movement',
+  'rec.resumeError': 'Track recovery failed: {reason}',
   'common.close': 'Close',
 };

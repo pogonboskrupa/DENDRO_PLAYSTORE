@@ -6,6 +6,7 @@ import { openAppDb, requestPersistence, type AppDatabase } from './core/storage/
 import { loadSettings, safeLocalStorage, saveSettings, type Settings } from './core/storage/settings';
 import { createMap, type MapView } from './map/map';
 import { Recorder } from './rec/recorder';
+import { getTrackPoints } from './rec/trackRepo';
 import { showAbout, showLocationDisclosure } from './ui/dialogs';
 import { applyTranslations, byId, toast } from './ui/dom';
 
@@ -86,6 +87,24 @@ async function onRecordToggle(app: App): Promise<void> {
   }
 }
 
+/** Syncs the native journal into IndexedDB before anything else can touch the recorder. */
+async function resumeRecording(app: App, db: AppDatabase): Promise<void> {
+  const recorder = app.recorder;
+  if (!recorder) return;
+  try {
+    const outcome = await recorder.resume();
+    if (outcome.kind === 'none') return;
+    const points = await getTrackPoints(db, outcome.trackId);
+    app.view.setTrack(points.map((p) => [p.lat, p.lon]));
+    if (outcome.kind === 'resumed') toast(app.t('rec.resumed', { count: outcome.replayed }));
+    else if (outcome.interrupted) toast(app.t('rec.recovered', { count: outcome.replayed }));
+  } catch (err) {
+    toast(app.t('rec.resumeError', { reason: errorMessage(err) }));
+  } finally {
+    syncRecordButton(app);
+  }
+}
+
 async function boot(): Promise<void> {
   const settings = loadSettings(safeLocalStorage());
   const locale = settings.locale ?? detectLocale(navigator.languages);
@@ -112,6 +131,9 @@ async function boot(): Promise<void> {
         location: BgLocation,
         onFix: (fix) => view.extendTrack([fix.lat, fix.lon]),
         onError: (err) => toast(app.t('rec.saveError', { reason: errorMessage(err) })),
+        onPauseChange: (paused) => {
+          if (paused) toast(app.t('rec.paused'));
+        },
       })
     : null;
 
@@ -123,6 +145,8 @@ async function boot(): Promise<void> {
     updateSettings(app, { locale: value });
     render(app, value);
   });
+  if (app.recorder && db) await resumeRecording(app, db);
+
   byId('btn-about', HTMLButtonElement).addEventListener('click', showAbout);
   byId('btn-locate', HTMLButtonElement).addEventListener('click', () => void onLocate(app));
   byId('btn-record', HTMLButtonElement).addEventListener('click', () => void onRecordToggle(app));

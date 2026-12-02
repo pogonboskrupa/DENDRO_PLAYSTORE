@@ -88,3 +88,45 @@ test('records a track to IndexedDB after consent', async ({ page, context }) => 
   await expect(recordButton(page)).toHaveAttribute('aria-pressed', 'false');
   await expect(recordButton(page)).toHaveText('Record track');
 });
+
+test('recovers journal fixes written while the app was dead', async ({ page, context }) => {
+  await context.grantPermissions(['geolocation']);
+  await context.setGeolocation({ latitude: 44.86, longitude: 16.15, accuracy: 5 });
+  await page.goto('/');
+  await page.selectOption('#sel-locale', 'en');
+  await recordButton(page).click();
+  await page.locator('#dlg-location button[value=accept]').click();
+  await expect(recordButton(page)).toHaveAttribute('aria-pressed', 'true');
+
+  // Simulate the service journaling 3 more fixes after the WebView died, then a reboot.
+  await page.evaluate(() => {
+    const key = 'bih-sumar.dev.bglocation';
+    const s = JSON.parse(localStorage.getItem(key) ?? '{}') as {
+      journal: { seq: number; t: number; lat: number; lon: number; acc: number }[];
+    };
+    const last = s.journal[s.journal.length - 1]!;
+    for (let i = 1; i <= 3; i++) {
+      s.journal.push({ seq: last.seq + i, t: last.t + i * 10_000, lat: last.lat + i * 0.0002, lon: last.lon, acc: 5 });
+    }
+    localStorage.setItem(key, JSON.stringify(s));
+  });
+  await page.reload();
+
+  await expect(page.locator('#toast')).toContainText('Recording was interrupted');
+  await expect(recordButton(page)).toHaveAttribute('aria-pressed', 'false');
+  const stored = await page.evaluate(
+    () =>
+      new Promise<number>((resolve, reject) => {
+        const req = indexedDB.open('bih-sumar');
+        req.onerror = () => reject(req.error);
+        req.onsuccess = () => {
+          const c = req.result.transaction('trackPoints').objectStore('trackPoints').count();
+          c.onsuccess = () => {
+            resolve(c.result);
+            req.result.close();
+          };
+        };
+      }),
+  );
+  expect(stored).toBe(4);
+});

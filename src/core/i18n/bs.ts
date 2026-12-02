@@ -22,6 +22,10 @@ export const bs = {
   'rec.notificationText': 'Lokacija se snima na uređaju.',
   'rec.permissionDenied': 'Bez dozvole za lokaciju snimanje nije moguće.',
   'rec.saveError': 'Tačka nije sačuvana: {reason}',
+  'rec.resumed': 'Snimanje se nastavlja ({count} tačaka nadoknađeno).',
+  'rec.recovered': 'Snimanje je bilo prekinuto. Trag je sačuvan ({count} tačaka nadoknađeno).',
+  'rec.paused': 'Pauza — nema kretanja',
+  'rec.resumeError': 'Oporavak traga nije uspio: {reason}',
   'common.close': 'Zatvori',
 } as const;
 

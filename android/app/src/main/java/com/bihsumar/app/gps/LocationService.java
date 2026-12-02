@@ -22,6 +22,8 @@ import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.ServiceCompat;
 import androidx.core.content.ContextCompat;
+import java.io.File;
+import java.io.IOException;
 import com.bihsumar.app.MainActivity;
 import com.bihsumar.app.R;
 
@@ -35,25 +37,32 @@ public class LocationService extends Service implements LocationListener {
     private static final String CHANNEL_ID = "track_recording";
     private static final int NOTIFICATION_ID = 1001;
 
-    static final String EXTRA_INTERVAL_MS = "intervalMs";
-    static final String EXTRA_DISTANCE_M = "distanceM";
-    static final String EXTRA_TITLE = "title";
-    static final String EXTRA_TEXT = "text";
+    private static volatile boolean running = false;
 
     private boolean updatesRequested = false;
+    @Nullable private FixJournal journal;
+    @Nullable private String trackId;
 
-    static Intent startIntent(Context ctx, long intervalMs, float distanceM, String title, String text) {
-        return new Intent(ctx, LocationService.class)
-            .putExtra(EXTRA_INTERVAL_MS, intervalMs)
-            .putExtra(EXTRA_DISTANCE_M, distanceM)
-            .putExtra(EXTRA_TITLE, title)
-            .putExtra(EXTRA_TEXT, text);
+    static boolean isRunning() {
+        return running;
     }
 
+    static File journalDir(Context ctx) {
+        return new File(ctx.getFilesDir(), "track-journal");
+    }
+
+    static Intent startIntent(Context ctx) {
+        return new Intent(ctx, LocationService.class);
+    }
+
+    /**
+     * The intent carries nothing: config lives in RecordingState so a START_STICKY restart
+     * (null intent after process death) resumes exactly the same recording.
+     */
     @Override
     public int onStartCommand(@Nullable Intent intent, int flags, int startId) {
-        if (intent == null) {
-            // Restarted by the system after process death: no JS side to receive fixes yet.
+        RecordingState state = RecordingState.load(this);
+        if (!state.active || state.trackId == null) {
             stopSelf();
             return START_NOT_STICKY;
         }
@@ -63,8 +72,7 @@ public class LocationService extends Service implements LocationListener {
             return START_NOT_STICKY;
         }
 
-        Notification notification = buildNotification(
-            intent.getStringExtra(EXTRA_TITLE), intent.getStringExtra(EXTRA_TEXT));
+        Notification notification = buildNotification(state.title, state.text);
         int type = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
             ? ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION : 0;
         try {
@@ -76,10 +84,26 @@ public class LocationService extends Service implements LocationListener {
             return START_NOT_STICKY;
         }
 
-        requestUpdates(
-            intent.getLongExtra(EXTRA_INTERVAL_MS, 1000L),
-            intent.getFloatExtra(EXTRA_DISTANCE_M, 0f));
-        return START_NOT_STICKY;
+        if (!state.trackId.equals(trackId)) {
+            closeJournal();
+            try {
+                journal = FixJournal.open(journalDir(this), state.trackId);
+                trackId = state.trackId;
+            } catch (IOException e) {
+                Log.e(TAG, "Cannot open journal", e);
+                stopSelf();
+                return START_NOT_STICKY;
+            }
+        }
+        running = true;
+        requestUpdates(state.intervalMs, state.distanceM);
+        return START_STICKY;
+    }
+
+    private void closeJournal() {
+        if (journal != null) journal.close();
+        journal = null;
+        trackId = null;
     }
 
     private boolean hasFineLocation() {
@@ -129,7 +153,18 @@ public class LocationService extends Service implements LocationListener {
 
     @Override
     public void onLocationChanged(@NonNull Location location) {
-        FixBus.publish(location);
+        FixJournal j = journal;
+        String id = trackId;
+        if (j == null || id == null) return;
+        try {
+            JournalFix fix = j.append(
+                location.getTime(), location.getLatitude(), location.getLongitude(),
+                location.hasAccuracy() ? (double) location.getAccuracy() : null,
+                location.hasAltitude() ? location.getAltitude() : null);
+            FixBus.publish(id, fix);
+        } catch (IOException e) {
+            Log.e(TAG, "Journal write failed", e);
+        }
     }
 
     // Required on API < 30 where these are abstract.
@@ -141,6 +176,8 @@ public class LocationService extends Service implements LocationListener {
         LocationManager lm = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
         if (lm != null && updatesRequested) lm.removeUpdates(this);
         updatesRequested = false;
+        closeJournal();
+        running = false;
         super.onDestroy();
     }
 

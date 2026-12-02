@@ -1,5 +1,5 @@
 import { openDB, type IDBPDatabase } from 'idb';
-import { pendingMigrations, SCHEMA_VERSION } from './migrations';
+import { migrations as allMigrations, pendingMigrations, type Migration } from './migrations';
 import type { AppDb } from './schema';
 
 export const DB_NAME = 'bih-sumar';
@@ -13,14 +13,18 @@ export class StorageUnavailableError extends Error {
   }
 }
 
-export async function openAppDb(name: string = DB_NAME): Promise<AppDatabase> {
+/** `migrations` is injectable so tests can open the DB at an older schema version. */
+export async function openAppDb(
+  name: string = DB_NAME,
+  migrations: readonly Migration[] = allMigrations,
+): Promise<AppDatabase> {
   if (typeof indexedDB === 'undefined') {
     throw new StorageUnavailableError(new Error('indexedDB is undefined'));
   }
   try {
-    const db: AppDatabase = await openDB<AppDb>(name, SCHEMA_VERSION, {
+    const db: AppDatabase = await openDB<AppDb>(name, migrations.length, {
       upgrade(database, oldVersion, newVersion, tx) {
-        for (const migrate of pendingMigrations(oldVersion, newVersion ?? SCHEMA_VERSION)) {
+        for (const migrate of pendingMigrations(oldVersion, newVersion ?? migrations.length, migrations)) {
           migrate(database, tx);
         }
       },
