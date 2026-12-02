@@ -5,7 +5,7 @@ import { deleteWaypoint, removeDroppedPhotos, saveWaypoint } from '../features/w
 import { confirmDialog, openDialog } from '../ui/dialogs';
 import { toast } from '../ui/dom';
 import { h } from '../ui/h';
-import { errorMessage, type App } from './context';
+import { describeError, type App } from './context';
 import { getLastFix, rememberFix } from './recording';
 
 const FRESH_FIX_MS = 60_000;
@@ -78,7 +78,7 @@ export async function openWaypointEditor(app: App, existing?: Waypoint): Promise
       photos.push(saved);
       await renderThumbs();
     } catch (err) {
-      toast(t('waypoint.photoError', { reason: errorMessage(err) }));
+      toast(t('waypoint.photoError', { reason: describeError(t, err) }));
     }
   });
   await renderThumbs();
@@ -113,7 +113,7 @@ export async function openWaypointEditor(app: App, existing?: Waypoint): Promise
       await removeDroppedPhotos(app.photos, added, []);
     }
   } catch (err) {
-    toast(errorMessage(err));
+    toast(describeError(t, err));
   }
   await app.refresh();
 }

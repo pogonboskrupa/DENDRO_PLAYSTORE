@@ -3,8 +3,8 @@ import { z } from 'zod';
 import type { AppDatabase } from '../core/storage/db';
 import { SCHEMA_VERSION } from '../core/storage/migrations';
 import { isPhotoName, type PhotoStore } from '../core/storage/photos';
-import type { ImportedLayer, Measurement, Track, TrackPoint, Waypoint } from '../core/storage/schema';
-import { layerSchema, measurementSchema, trackPointSchema, trackSchema, waypointSchema } from '../core/storage/validate';
+import type { ImportedLayer, Measurement, OnlineMap, Track, TrackPoint, Waypoint } from '../core/storage/schema';
+import { layerSchema, measurementSchema, onlineMapSchema, trackPointSchema, trackSchema, waypointSchema } from '../core/storage/validate';
 import { safeUnzip } from './kml';
 import { ImportError } from './limits';
 
@@ -26,6 +26,7 @@ export interface BackupCounts {
   readonly waypoints: number;
   readonly measurements: number;
   readonly layers: number;
+  readonly onlineMaps: number;
   readonly photos: number;
 }
 
@@ -41,12 +42,13 @@ export async function createBackup(
   appVersion: string,
   now = Date.now(),
 ): Promise<{ bytes: Uint8Array; counts: BackupCounts }> {
-  const [tracks, trackPoints, waypoints, measurements, layers] = await Promise.all([
+  const [tracks, trackPoints, waypoints, measurements, layers, onlineMaps] = await Promise.all([
     db.getAll('tracks'),
     db.getAll('trackPoints'),
     db.getAll('waypoints'),
     db.getAll('measurements'),
     db.getAll('layers'),
+    db.getAll('onlineMaps'),
   ]);
   const manifest: BackupManifest = { format: BACKUP_FORMAT, formatVersion: FORMAT_VERSION, schemaVersion: SCHEMA_VERSION, createdAt: now, appVersion };
   const files: Zippable = {
@@ -56,6 +58,7 @@ export async function createBackup(
     'waypoints.json': json(waypoints),
     'measurements.json': json(measurements),
     'layers.json': json(layers),
+    'onlineMaps.json': json(onlineMaps),
   };
   let photoCount = 0;
   for (const name of new Set(waypoints.flatMap((w) => w.photos ?? []))) {
@@ -75,6 +78,7 @@ export async function createBackup(
       waypoints: waypoints.length,
       measurements: measurements.length,
       layers: layers.length,
+      onlineMaps: onlineMaps.length,
       photos: photoCount,
     },
   };
@@ -96,7 +100,7 @@ function parseArray<T>(files: Record<string, Uint8Array>, name: string, schema: 
 
 export function readBackupManifest(files: Record<string, Uint8Array>): BackupManifest {
   const raw = files['manifest.json'];
-  if (!raw) throw new ImportError('invalid', 'Not a backup: manifest.json missing');
+  if (!raw) throw new ImportError('not_backup', 'Not a backup: manifest.json missing');
   let data: unknown;
   try {
     data = JSON.parse(strFromU8(raw));
@@ -104,9 +108,9 @@ export function readBackupManifest(files: Record<string, Uint8Array>): BackupMan
     throw new ImportError('invalid', 'Malformed manifest');
   }
   const m = manifestSchema.safeParse(data);
-  if (!m.success) throw new ImportError('invalid', 'Not a backup of this app');
+  if (!m.success) throw new ImportError('not_backup', 'Not a backup of this app');
   if (m.data.schemaVersion > SCHEMA_VERSION) {
-    throw new ImportError('unsupported', 'Backup comes from a newer app version; update the app first');
+    throw new ImportError('newer_version', 'Backup comes from a newer app version; update the app first');
   }
   return m.data;
 }
@@ -125,6 +129,7 @@ export async function restoreBackup(db: AppDatabase, photos: PhotoStore, bytes: 
   const trackPoints: TrackPoint[] = parseArray(files, 'trackPoints.json', trackPointSchema).filter((p) => trackIds.has(p.trackId));
   const measurements: Measurement[] = parseArray(files, 'measurements.json', measurementSchema);
   const layers: ImportedLayer[] = parseArray(files, 'layers.json', layerSchema);
+  const onlineMaps: OnlineMap[] = parseArray(files, 'onlineMaps.json', onlineMapSchema);
 
   const photoFiles = Object.entries(files)
     .filter(([n]) => n.startsWith('photos/'))
@@ -138,7 +143,7 @@ export async function restoreBackup(db: AppDatabase, photos: PhotoStore, bytes: 
   // Photos first: IDB transactions auto-commit across non-IDB awaits, so file I/O can't sit inside one.
   for (const [name, data] of photoFiles) await photos.save(data, name);
 
-  const tx = db.transaction(['tracks', 'trackPoints', 'waypoints', 'measurements', 'layers'], 'readwrite');
+  const tx = db.transaction(['tracks', 'trackPoints', 'waypoints', 'measurements', 'layers', 'onlineMaps'], 'readwrite');
   const pointsStore = tx.objectStore('trackPoints');
   for (const t of tracks) {
     let cursor = await pointsStore.index('byTrackTime').openCursor(IDBKeyRange.bound([t.id, -Infinity], [t.id, Infinity]));
@@ -152,6 +157,7 @@ export async function restoreBackup(db: AppDatabase, photos: PhotoStore, bytes: 
   for (const w of waypoints) await tx.objectStore('waypoints').put(w);
   for (const m of measurements) await tx.objectStore('measurements').put(m);
   for (const l of layers) await tx.objectStore('layers').put(l);
+  for (const m of onlineMaps) await tx.objectStore('onlineMaps').put(m);
   await tx.done;
 
   return {
@@ -160,6 +166,7 @@ export async function restoreBackup(db: AppDatabase, photos: PhotoStore, bytes: 
     waypoints: waypoints.length,
     measurements: measurements.length,
     layers: layers.length,
+    onlineMaps: onlineMaps.length,
     photos: photoFiles.length,
   };
 }

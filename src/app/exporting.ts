@@ -6,7 +6,7 @@ import { toKml } from '../io/kml';
 import { MIME, shareFile } from '../io/share';
 import { chooseDialog } from '../ui/dialogs';
 import { toast } from '../ui/dom';
-import { errorMessage, type App } from './context';
+import { describeError, type App } from './context';
 
 export type ExportFormat = 'gpx' | 'kml' | 'kmz' | 'geojson';
 
@@ -33,6 +33,6 @@ export async function exportSelection(app: App, name: string, sel: Selection, fo
         return await shareFile(safeFileName(name, 'geojson'), toGeoJson(bundle), MIME.geojson);
     }
   } catch (err) {
-    toast(app.t('export.error', { reason: errorMessage(err) }));
+    toast(app.t('export.error', { reason: describeError(app.t, err) }));
   }
 }

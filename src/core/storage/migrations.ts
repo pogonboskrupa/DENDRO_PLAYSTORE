@@ -27,6 +27,10 @@ export const migrations: readonly Migration[] = [
     db.createObjectStore('layers', { keyPath: 'id' });
     db.createObjectStore('maps', { keyPath: 'id' });
   },
+  // v3 — user-defined online tile sources
+  (db) => {
+    db.createObjectStore('onlineMaps', { keyPath: 'id' });
+  },
 ];
 
 export const SCHEMA_VERSION = migrations.length;

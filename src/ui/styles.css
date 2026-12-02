@@ -40,7 +40,6 @@ body {
   z-index: 1000;
 }
 .title { font-size: 1.1rem; margin: 0; flex: 1; }
-.lang select { font: inherit; padding: 4px; border-radius: 6px; }
 .icon-btn { background: none; border: 0; color: inherit; font-size: 1.4rem; min-width: 44px; min-height: 44px; }
 
 #map { height: 100%; width: 100%; background: var(--surface); }
@@ -185,3 +184,8 @@ svg.profile { width: 100%; height: auto; background: var(--surface); border-radi
 table.props { border-collapse: collapse; font-size: 0.85rem; }
 table.props th { text-align: left; padding: 2px 8px 2px 0; color: #555; font-weight: 600; }
 table.props td { padding: 2px 0; max-width: 220px; overflow-wrap: anywhere; }
+
+label.choice { flex-direction: row; align-items: center; gap: 10px; margin: 0; cursor: pointer; }
+label.choice > span { display: flex; flex-direction: column; min-width: 0; }
+label.choice input { width: 22px; height: 22px; flex: none; }
+dialog h3 { font-size: 1rem; margin: 16px 0 4px; }

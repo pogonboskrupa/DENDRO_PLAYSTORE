@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import type { ImportedLayer, Measurement, Track, TrackPoint, Waypoint } from './schema';
+import type { ImportedLayer, Measurement, OnlineMap, Track, TrackPoint, Waypoint } from './schema';
+import { checkTileUrl } from '../../map/basemaps';
 import { isPhotoName } from './photos';
 import { normaliseGeoJson } from '../../io/geojson';
 
@@ -59,3 +60,12 @@ export const layerSchema = z
     geojson: z.unknown(),
   })
   .transform((l): ImportedLayer => ({ ...l, geojson: normaliseGeoJson(l.geojson).collection }));
+
+export const onlineMapSchema = z.object({
+  id,
+  name: text(200),
+  urlTemplate: z.string().refine((u) => checkTileUrl(u).ok, 'invalid tile URL'),
+  maxZoom: z.number().int().min(1).max(22),
+  attribution: text(500),
+  createdAt: time,
+}) satisfies z.ZodType<OnlineMap>;

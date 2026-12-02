@@ -9,9 +9,12 @@ export const LIMITS = {
   maxStringLength: 10_000,
 } as const;
 
+export const IMPORT_ERROR_CODES = ['too_large', 'unsupported', 'invalid', 'empty', 'too_complex', 'not_backup', 'newer_version'] as const;
+export type ImportErrorCode = (typeof IMPORT_ERROR_CODES)[number];
+
 export class ImportError extends Error {
   constructor(
-    readonly code: 'too_large' | 'unsupported' | 'invalid' | 'empty' | 'too_complex',
+    readonly code: ImportErrorCode,
     message: string,
   ) {
     super(message);

@@ -77,6 +77,17 @@ export interface OfflineMap {
   readonly sizeBytes: number;
 }
 
+/** User-added online XYZ tile source. The URL is user data, never shipped in code. */
+export interface OnlineMap {
+  readonly id: string;
+  readonly name: string;
+  /** https URL with {z}/{x}/{y} (or {-y}); optional {s} subdomain placeholder. */
+  readonly urlTemplate: string;
+  readonly maxZoom: number;
+  readonly attribution: string;
+  readonly createdAt: number;
+}
+
 export type GeoJsonPosition = readonly number[];
 export type GeoJsonGeometry =
   | { readonly type: 'Point'; readonly coordinates: GeoJsonPosition }
@@ -110,5 +121,6 @@ export interface AppDb extends DBSchema {
   measurements: { key: string; value: Measurement; indexes: { byCreated: number } };
   layers: { key: string; value: ImportedLayer };
   maps: { key: string; value: OfflineMap };
+  onlineMaps: { key: string; value: OnlineMap };
   meta: { key: MetaKey; value: number | string };
 }

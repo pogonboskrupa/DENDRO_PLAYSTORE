@@ -217,7 +217,7 @@ Ako kasnije ipak zatreba server (dijeljenje uživo, cloud backup): dodati kao op
 - [ ] targetSdk na traženi nivo, AAB potpisan Play App Signing-om *(targetSdk 36: da; potpisivanje: čeka upload ključ)*
 - [ ] Prominent disclosure za lokaciju + foreground servis deklaracija *(disclosure u app: da; Play Console deklaracija: ne)*
 - [ ] Politika privatnosti na javnom URL-u, Data safety popunjen
-- [ ] Podloge karte s legalnim uslovima, atribucija vidljiva
+- [x] Podloge karte s legalnim uslovima, atribucija vidljiva *(OpenTopoMap ugrađen; satelit samo preko korisničkog URL-a — DECISIONS D15)*
 - [ ] Ekran "Licence" + `THIRD_PARTY_LICENSES.md` *(fajl: da; ekran u app: ne)*
 - [ ] Pravno riješeno vlasništvo nad kodom
 - [ ] Zatvoreno testiranje: 12 testera × 14 dana (ako lični račun)

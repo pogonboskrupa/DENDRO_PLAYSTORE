@@ -5,7 +5,7 @@ import { formatArea, formatDistance } from '../geo/geo';
 import { promptDialog } from '../ui/dialogs';
 import { byId, toast } from '../ui/dom';
 import { h } from '../ui/h';
-import { errorMessage, type App } from './context';
+import { describeError, type App } from './context';
 
 /** Tap-to-measure. One instance at a time; map clicks are captured only while active. */
 export class MeasureMode {
@@ -53,7 +53,7 @@ export class MeasureMode {
       this.stop();
       await this.app.refresh();
     } catch (err) {
-      toast(errorMessage(err));
+      toast(describeError(t, err));
     }
   }
 

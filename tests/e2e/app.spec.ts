@@ -1,29 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
-
-const external: string[] = [];
-const consoleErrors: string[] = [];
-
-test.beforeEach(async ({ page }) => {
-  external.length = 0;
-  consoleErrors.length = 0;
-  page.on('pageerror', (err) => consoleErrors.push(err.message));
-  page.on('console', (msg) => {
-    if (msg.type() === 'error') consoleErrors.push(msg.text());
-  });
-  page.on('request', (req) => {
-    const url = new URL(req.url());
-    if (!['localhost', '127.0.0.1'].includes(url.hostname) && !url.protocol.startsWith('data')) {
-      external.push(req.url());
-    }
-  });
-});
-
-test.afterEach(() => {
-  // Core promise of the product: nothing leaves the device.
-  expect(external).toEqual([]);
-  // Catches CSP violations and uncaught exceptions.
-  expect(consoleErrors).toEqual([]);
-});
+import type { Page } from '@playwright/test';
+import { expect, test } from './fixtures';
 
 const recordButton = (page: Page) => page.locator('#btn-record');
 
@@ -34,13 +10,26 @@ test('boots straight to the map with no login', async ({ page }) => {
   await expect(page.locator('#banner')).toBeHidden();
 });
 
-test('switches language and remembers it', async ({ page }) => {
-  await page.goto('/');
-  await page.selectOption('#sel-locale', 'en');
-  await expect(recordButton(page)).toHaveText('Record track');
-  await page.reload();
-  await expect(recordButton(page)).toHaveText('Record track');
-  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+test.describe('language', () => {
+  test.use({ appLocale: null, locale: 'en-US' });
+
+  test('is Bosnian by default even on an English phone', async ({ page }) => {
+    await page.goto('/');
+    await expect(recordButton(page)).toHaveText('Snimaj trag');
+    await expect(page.locator('html')).toHaveAttribute('lang', 'bs');
+    await expect(page.locator('.leaflet-control-zoom-in')).toHaveAttribute('title', 'Uvećaj');
+  });
+
+  test('can be switched to English in Postavke and is remembered', async ({ page }) => {
+    await page.goto('/');
+    await page.locator('#btn-settings').click();
+    await page.selectOption('#sel-locale', 'en');
+    await page.locator('#dlg-settings button[value=close]').click();
+    await expect(recordButton(page)).toHaveText('Record track');
+    await page.reload();
+    await expect(recordButton(page)).toHaveText('Record track');
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  });
 });
 
 test('shows disclosure before location use; declining does nothing', async ({ page, context }) => {
@@ -58,7 +47,6 @@ test('records a track to IndexedDB after consent', async ({ page, context }) => 
   await context.grantPermissions(['geolocation']);
   await context.setGeolocation({ latitude: 44.86, longitude: 16.15, accuracy: 5 });
   await page.goto('/');
-  await page.selectOption('#sel-locale', 'en');
 
   await recordButton(page).click();
   await page.locator('#dlg-location button[value=accept]').click();
@@ -93,7 +81,6 @@ test('recovers journal fixes written while the app was dead', async ({ page, con
   await context.grantPermissions(['geolocation']);
   await context.setGeolocation({ latitude: 44.86, longitude: 16.15, accuracy: 5 });
   await page.goto('/');
-  await page.selectOption('#sel-locale', 'en');
   await recordButton(page).click();
   await page.locator('#dlg-location button[value=accept]').click();
   await expect(recordButton(page)).toHaveAttribute('aria-pressed', 'true');

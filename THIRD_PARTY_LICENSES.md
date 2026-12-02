@@ -16,4 +16,8 @@ Runtime libraries bundled into the app. Keep in sync with `package.json` `depend
 Full licence texts must ship in the app (Phase 3: generate from `node_modules/*/LICENSE` at build time).
 
 ## Map data
-No base map or elevation data is bundled yet. Any added source must list its attribution here and on the map (docs/PLAN.md §7.1).
+| Source | Licence | Attribution shown on map |
+|---|---|---|
+| OpenTopoMap (online, default base map) | CC-BY-SA 3.0; data ODbL (OpenStreetMap), SRTM | Karta: © OpenTopoMap (CC-BY-SA) · Podaci: © OpenStreetMap saradnici, SRTM |
+
+User-added online maps and imported MBTiles are the user's responsibility; their host or metadata attribution is shown on the map.

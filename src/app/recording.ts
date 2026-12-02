@@ -3,7 +3,7 @@ import { safeLocalStorage, saveSettings, type Settings } from '../core/storage/s
 import { getTrackPoints } from '../rec/trackRepo';
 import { showLocationDisclosure } from '../ui/dialogs';
 import { byId, toast } from '../ui/dom';
-import { errorMessage, type App } from './context';
+import { describeError, type App } from './context';
 
 export function updateSettings(app: App, patch: Partial<Settings>): void {
   app.settings = { ...app.settings, ...patch };
@@ -41,7 +41,7 @@ export async function onLocate(app: App): Promise<void> {
     rememberFix(fix);
     app.view.showFix(fix);
   } catch (err) {
-    toast(app.t('map.locationError', { reason: errorMessage(err) }));
+    toast(app.t('map.locationError', { reason: describeError(app.t, err) }));
   }
 }
 
@@ -64,7 +64,7 @@ export async function onRecordToggle(app: App): Promise<void> {
       toast(app.t('rec.permissionDenied'));
     }
   } catch (err) {
-    toast(app.t('map.locationError', { reason: errorMessage(err) }));
+    toast(app.t('map.locationError', { reason: describeError(app.t, err) }));
   } finally {
     btn.disabled = false;
     syncRecordButton(app);
@@ -85,7 +85,7 @@ export async function resumeRecording(app: App): Promise<void> {
       if (outcome.interrupted) toast(app.t('rec.recovered', { count: outcome.replayed }));
     }
   } catch (err) {
-    toast(app.t('rec.resumeError', { reason: errorMessage(err) }));
+    toast(app.t('rec.resumeError', { reason: describeError(app.t, err) }));
   } finally {
     syncRecordButton(app);
   }

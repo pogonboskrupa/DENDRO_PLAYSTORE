@@ -1,7 +1,8 @@
 import { APP_NAME } from '../config/app';
 import { blobToBytes } from '../core/bytes';
-import type { MessageKey } from '../core/i18n';
-import type { OfflineMap } from '../core/storage/schema';
+import type { MessageKey, Translator } from '../core/i18n';
+import type { OnlineMap } from '../core/storage/schema';
+import { BUILTIN_BASEMAPS, checkTileUrl, newOnlineMap, resolveBase } from '../map/basemaps';
 import { listWaypoints } from '../features/waypointRepo';
 import { measure } from '../features/measure';
 import { formatArea, formatDistance } from '../geo/geo';
@@ -12,10 +13,10 @@ import { MIME, pickFile, shareFile } from '../io/share';
 import { importOfflineMap, OfflineMaps, offlineMapsSupported, removeOfflineMap } from '../map/offlineMaps';
 import { deleteTrack, getTrackPoints, listTracks, newId, renameTrack } from '../rec/trackRepo';
 import { trackStats } from '../rec/trackStats';
-import { confirmDialog, promptDialog } from '../ui/dialogs';
+import { confirmDialog, openDialog, promptDialog } from '../ui/dialogs';
 import { byId, toast } from '../ui/dom';
 import { h } from '../ui/h';
-import { errorMessage, formatBytes, formatDuration, type App } from './context';
+import { describeError, formatBytes, formatDuration, isCancelled, type App } from './context';
 import { exportSelection } from './exporting';
 import { showProfile } from './profileDialog';
 import { openWaypointEditor } from './waypointDialog';
@@ -41,6 +42,37 @@ export interface Sheet {
 
 const btn = (label: string, onclick: () => unknown, cls = '') =>
   h('button', { type: 'button', class: cls, onclick: () => void onclick() }, label);
+
+async function addOnlineMapDialog(t: Translator): Promise<OnlineMap | null> {
+  const name = h('input', { type: 'text', class: 'field', maxlength: 200, 'aria-label': t('maps.addOnline.name') });
+  const url = h('input', { type: 'url', class: 'field', maxlength: 500, placeholder: 'https://…/{z}/{x}/{y}.png', 'aria-label': t('maps.addOnline.url'), autocapitalize: 'off', spellcheck: 'false' });
+  const maxZoom = h('input', { type: 'number', class: 'field', min: 1, max: 22, value: 19, 'aria-label': t('maps.addOnline.maxZoom') });
+  const error = h('p', { class: 'warn', role: 'alert', hidden: true });
+  const reasons = { https: 'maps.url.https', placeholders: 'maps.url.placeholders', host: 'maps.url.host', format: 'maps.url.format' } as const;
+  for (;;) {
+    const r = await openDialog(
+      t('maps.addOnline.title'),
+      [
+        h('label', {}, t('maps.addOnline.name'), name),
+        h('label', {}, t('maps.addOnline.url'), url),
+        h('label', {}, t('maps.addOnline.maxZoom'), maxZoom),
+        h('p', { class: 'muted' }, t('maps.addOnline.help')),
+        error,
+      ],
+      [
+        { value: 'cancel', label: t('action.cancel') },
+        { value: 'save', label: t('action.save'), primary: true },
+      ],
+      'wide',
+    );
+    if (r !== 'save') return null;
+    const check = checkTileUrl(url.value);
+    if (check.ok) return newOnlineMap(newId(), name.value, check.template, Number(maxZoom.value) || 19);
+    // Reopen with the entered values and the reason, instead of silently discarding input.
+    error.textContent = t(reasons[check.reason]);
+    error.hidden = false;
+  }
+}
 
 const row = (title: string, subtitle: string, ...actions: HTMLElement[]) =>
   h('li', { class: 'row' }, h('div', { class: 'row-text' }, h('strong', {}, title), h('span', { class: 'muted' }, subtitle)), h('div', { class: 'row-actions' }, ...actions));
@@ -145,7 +177,7 @@ export function createSheet(app: App, closeMap: () => void): Sheet {
         toast(t('layers.imported', { count: res.collection.features.length, skipped: res.skipped }));
         await app.refresh();
       } catch (err) {
-        toast(t('layers.importError', { reason: errorMessage(err) }));
+        toast(t('layers.importError', { reason: describeError(t, err) }));
       }
     };
     return [
@@ -176,8 +208,12 @@ export function createSheet(app: App, closeMap: () => void): Sheet {
   async function mapsTab(): Promise<Node[]> {
     const { t } = app;
     const maps = await app.db.getAll('maps');
-    const activeBase = (await app.db.get('meta', 'activeBaseMap')) ?? '';
-    const activeDem = (await app.db.get('meta', 'activeDem')) ?? '';
+    const online = await app.db.getAll('onlineMaps');
+    const storedBase = await app.db.get('meta', 'activeBaseMap');
+    // Same rule as resolveBase: never chosen → default; stale id → default.
+    const base = resolveBase(typeof storedBase === 'string' ? storedBase : undefined, online, maps);
+    const activeBase = base.kind === 'none' ? '' : base.kind === 'offline' ? base.map.id : base.id;
+    const activeDem = String((await app.db.get('meta', 'activeDem')) ?? '');
     const progress = h('p', { class: 'muted', role: 'status' });
 
     const doImport = async () => {
@@ -189,43 +225,72 @@ export function createSheet(app: App, closeMap: () => void): Sheet {
         await app.db.put('meta', m.id, m.kind === 'dem' ? 'activeDem' : 'activeBaseMap');
         toast(t('maps.imported', { name: m.name }));
       } catch (err) {
-        if (!/cancel/i.test(errorMessage(err))) toast(t('maps.importError', { reason: errorMessage(err) }));
+        if (!isCancelled(err)) toast(t('maps.importError', { reason: describeError(t, err) }));
       } finally {
         await handle.remove();
         await app.refresh();
       }
     };
 
+    const doAddOnline = async () => {
+      const m = await addOnlineMapDialog(t);
+      if (!m) return;
+      await app.db.put('onlineMaps', m);
+      await app.db.put('meta', m.id, 'activeBaseMap');
+      toast(t('maps.addOnline.added', { name: m.name }));
+      await app.refresh();
+    };
+
     const radio = (group: 'activeBaseMap' | 'activeDem', id: string, label: string, checked: boolean) => {
-      const r = h('input', { type: 'radio', name: group, value: id });
+      const r = h('input', { type: 'radio', name: group, value: id, 'aria-label': label });
       r.checked = checked;
       r.addEventListener('change', async () => {
         await app.db.put('meta', id, group);
         await app.refresh();
       });
-      return h('label', { class: 'check' }, r, label);
+      return r;
     };
-    const mapRow = (m: OfflineMap, group: 'activeBaseMap' | 'activeDem', active: string) =>
-      row(
-        m.name,
-        t('maps.zoom', { min: m.minZoom, max: m.maxZoom, size: formatBytes(m.sizeBytes) }),
-        radio(group, m.id, t(group === 'activeDem' ? 'maps.dem' : 'maps.base'), active === m.id),
-        btn(t('action.delete'), async () => {
-          if (!(await confirmDelete(m.name))) return;
+    const del = (name: string, remove: () => Promise<void>) =>
+      btn(t('action.delete'), async () => {
+        if (!(await confirmDelete(name))) return;
+        await remove();
+        await app.refresh();
+      }, 'danger');
+    const choice = (group: 'activeBaseMap' | 'activeDem', id: string, title: string, subtitle: string, active: string, ...actions: HTMLElement[]) =>
+      h('li', { class: 'row' }, h('label', { class: 'row-text choice' }, radio(group, id, title, active === id), h('span', {}, h('strong', {}, title), h('span', { class: 'muted' }, subtitle))), h('div', { class: 'row-actions' }, ...actions));
+
+    const baseRows = [
+      choice('activeBaseMap', '', t('maps.none'), '', activeBase),
+      ...BUILTIN_BASEMAPS.map((b) => choice('activeBaseMap', b.id, b.name, t('maps.needsInternet'), activeBase)),
+      ...online.map((m) =>
+        choice('activeBaseMap', m.id, m.name, `${m.attribution} · ${t('maps.needsInternet')}`, activeBase, del(m.name, () => app.db.delete('onlineMaps', m.id))),
+      ),
+      ...maps
+        .filter((m) => m.kind === 'raster')
+        .map((m) =>
+          choice('activeBaseMap', m.id, m.name, t('maps.zoom', { min: m.minZoom, max: m.maxZoom, size: formatBytes(m.sizeBytes) }), activeBase, del(m.name, () => removeOfflineMap(app.db, m.id))),
+        ),
+    ];
+    const demRows = maps
+      .filter((m) => m.kind === 'dem')
+      .map((m) =>
+        choice('activeDem', m.id, m.name, t('maps.zoom', { min: m.minZoom, max: m.maxZoom, size: formatBytes(m.sizeBytes) }), activeDem, del(m.name, async () => {
           await removeOfflineMap(app.db, m.id);
-          if (active === m.id) await app.db.delete('meta', group);
-          await app.refresh();
-        }, 'danger'),
+          if (activeDem === m.id) await app.db.delete('meta', 'activeDem');
+        })),
       );
 
     return [
-      offlineMapsSupported() ? h('div', { class: 'toolbar' }, btn(t('maps.import'), doImport, 'primary')) : h('p', { class: 'muted' }, t('maps.unsupported')),
-      progress,
       h('h3', {}, t('maps.base')),
-      list([row(t('maps.none'), '', radio('activeBaseMap', '', t('maps.base'), activeBase === '')), ...maps.filter((m) => m.kind === 'raster').map((m) => mapRow(m, 'activeBaseMap', String(activeBase)))], false),
+      h('ul', { class: 'list' }, ...baseRows),
+      h('div', { class: 'toolbar' },
+        btn(`＋ ${t('maps.addOnline')}`, doAddOnline, 'primary'),
+        offlineMapsSupported() ? btn(t('maps.import'), doImport) : null,
+      ),
+      offlineMapsSupported() ? progress : h('p', { class: 'muted' }, t('maps.unsupported')),
       h('h3', {}, t('maps.dem')),
-      list(maps.filter((m) => m.kind === 'dem').map((m) => mapRow(m, 'activeDem', String(activeDem)))),
-    ];
+      list(demRows),
+    ].filter((n): n is HTMLElement => n !== null);
   }
 
   async function backupTab(): Promise<(Node | null)[]> {
@@ -242,7 +307,7 @@ export function createSheet(app: App, closeMap: () => void): Sheet {
         await app.db.put('meta', Date.now(), 'lastBackupAt');
         toast(t('backup.created', { ...counts }));
       } catch (err) {
-        toast(t('backup.error', { reason: errorMessage(err) }));
+        toast(t('backup.error', { reason: describeError(t, err) }));
       }
       await render();
     };
@@ -253,7 +318,7 @@ export function createSheet(app: App, closeMap: () => void): Sheet {
         const counts = await restoreBackup(app.db, app.photos, await blobToBytes(file));
         toast(t('backup.restored', { ...counts }));
       } catch (err) {
-        toast(t('backup.error', { reason: errorMessage(err) }));
+        toast(t('backup.error', { reason: describeError(t, err) }));
       }
       await app.refresh();
     };
@@ -304,7 +369,7 @@ export function createSheet(app: App, closeMap: () => void): Sheet {
     try {
       content = await builders[current]();
     } catch (err) {
-      content = [h('p', { class: 'warn' }, errorMessage(err))];
+      content = [h('p', { class: 'warn' }, describeError(app.t, err))];
     }
     root.replaceChildren(nav, h('div', { class: 'sheet-body', role: 'tabpanel' }, ...content.filter((n): n is Node => n !== null)));
   }

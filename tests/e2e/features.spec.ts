@@ -1,31 +1,10 @@
 import { readFile } from 'node:fs/promises';
-import { expect, test, type Page } from '@playwright/test';
-
-const external: string[] = [];
-const consoleErrors: string[] = [];
+import { expect, PNG, test } from './fixtures';
+import type { Page } from '@playwright/test';
 
 test.beforeEach(async ({ page }) => {
-  external.length = 0;
-  consoleErrors.length = 0;
-  page.on('request', (req) => {
-    const url = new URL(req.url());
-    if (!['localhost', '127.0.0.1'].includes(url.hostname) && !['data:', 'blob:'].includes(url.protocol)) external.push(req.url());
-  });
-  page.on('pageerror', (err) => consoleErrors.push(err.message));
-  page.on('console', (msg) => {
-    if (msg.type() === 'error') consoleErrors.push(msg.text());
-  });
   await page.goto('/');
-  await page.selectOption('#sel-locale', 'en');
 });
-
-test.afterEach(() => {
-  expect(external).toEqual([]);
-  expect(consoleErrors).toEqual([]);
-});
-
-// 1×1 red PNG
-const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 
 async function addWaypoint(page: Page, name: string, withPhoto = false) {
   await page.locator('#btn-waypoint').click();
@@ -139,11 +118,10 @@ test('backup → wipe → restore brings data back', async ({ page }) => {
 
   // Simulate a new phone: wipe all app storage.
   await page.evaluate(async () => {
-    localStorage.clear();
+    localStorage.removeItem('bih-sumar.dev.bglocation');
     for (const db of await indexedDB.databases()) if (db.name) indexedDB.deleteDatabase(db.name);
   });
   await page.reload();
-  await page.selectOption('#sel-locale', 'en');
   await openTab(page, 'Points');
   await expect(page.getByText('Nothing saved yet.')).toBeVisible();
 
@@ -156,4 +134,34 @@ test('backup → wipe → restore brings data back', async ({ page }) => {
   await openTab(page, 'Points');
   await expect(page.locator('.row', { hasText: 'Jela 7' })).toContainText('📷 1');
   await page.screenshot({ path: 'test-results/points-tab.png' });
+});
+
+test('OpenTopoMap is the default base map', async ({ page, tileRequests }) => {
+  await expect.poll(() => tileRequests.filter((u) => u.includes('opentopomap.org')).length).toBeGreaterThan(0);
+  await expect(page.locator('.leaflet-control-attribution')).toContainText('OpenTopoMap');
+});
+
+test('adds a custom online map by URL, rejecting invalid input first', async ({ page, tileRequests }) => {
+  await openTab(page, 'Maps');
+  await page.getByRole('button', { name: /Add online map/ }).click();
+  let dlg = page.locator('dialog[open]');
+  await dlg.getByLabel('Name').fill('Satelit');
+  await dlg.getByLabel('Tile URL (XYZ)').fill('http://tiles.example.com/{z}/{x}/{y}.jpg');
+  await dlg.getByRole('button', { name: 'Save' }).click();
+  dlg = page.locator('dialog[open]');
+  await expect(dlg.getByRole('alert')).toHaveText('The address must start with https://');
+  await expect(dlg.getByLabel('Name')).toHaveValue('Satelit');
+  await dlg.getByLabel('Tile URL (XYZ)').fill('https://tiles.example.com/{z}/{x}/{y}.jpg');
+  await dlg.getByRole('button', { name: 'Save' }).click();
+  await expect(page.locator('#toast')).toContainText('Map “Satelit” added.');
+  await expect.poll(() => tileRequests.filter((u) => u.includes('tiles.example.com')).length).toBeGreaterThan(0);
+  await expect(page.getByRole('radio', { name: 'Satelit' })).toBeChecked();
+  await expect(page.locator('.leaflet-control-attribution')).toContainText('tiles.example.com');
+
+  // Explicit "no base map" sticks across reloads.
+  await page.getByRole('radio', { name: 'No base map' }).check();
+  await page.reload();
+  await openTab(page, 'Maps');
+  await expect(page.getByRole('radio', { name: 'No base map' })).toBeChecked();
+  await page.screenshot({ path: 'test-results/maps-tab.png' });
 });

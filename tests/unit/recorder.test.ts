@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { PluginListenerHandle } from '@capacitor/core';
 import type {
   BgLocationPlugin,
@@ -75,7 +75,6 @@ const setup = async () => {
     new Recorder({ db: d, location: native, onFix: () => undefined, onError: (e) => errors.push(e) });
   return { db, native, errors, recorder };
 };
-const settle = () => new Promise((r) => setTimeout(r, 20));
 const times = async (db: AppDatabase, id: string) => (await getTrackPoints(db, id)).map((p) => p.t);
 
 describe('Recorder', () => {
@@ -106,8 +105,7 @@ describe('Recorder', () => {
     native.gps(step(2));
     native.deliver = true;
     native.gps(step(3)); // seq 4 after 1 → drain
-    await settle();
-    expect(await times(db, rec.currentTrackId!)).toEqual([0, 1, 2, 3].map((i) => step(i).t));
+    await vi.waitFor(async () => expect(await times(db, rec.currentTrackId!)).toEqual([0, 1, 2, 3].map((i) => step(i).t)));
     await rec.stop();
   });
 
@@ -117,7 +115,7 @@ describe('Recorder', () => {
     await first.start(params);
     const trackId = first.currentTrackId!;
     native.gps(step(0));
-    await settle();
+    await vi.waitFor(async () => expect(await times(db, trackId)).toHaveLength(1));
     // WebView dies: JS listeners gone, service keeps journaling
     native.listeners.clear();
     native.gps(step(1));
@@ -126,8 +124,7 @@ describe('Recorder', () => {
     const second = recorder();
     expect(await second.resume()).toEqual({ kind: 'resumed', trackId, replayed: 2 });
     native.gps(step(3));
-    await settle();
-    expect(await times(db, trackId)).toEqual([0, 1, 2, 3].map((i) => step(i).t));
+    await vi.waitFor(async () => expect(await times(db, trackId)).toEqual([0, 1, 2, 3].map((i) => step(i).t)));
     await second.stop();
     expect(await times(db, trackId)).toHaveLength(4);
   });

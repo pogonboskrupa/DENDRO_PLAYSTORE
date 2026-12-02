@@ -25,7 +25,7 @@ describe('migrations', () => {
 
   it('creates all stores', async () => {
     const db = await freshDb();
-    expect([...db.objectStoreNames].sort()).toEqual(['layers', 'maps', 'measurements', 'meta', 'trackPoints', 'tracks', 'waypoints']);
+    expect([...db.objectStoreNames].sort()).toEqual(['layers', 'maps', 'measurements', 'meta', 'onlineMaps', 'trackPoints', 'tracks', 'waypoints']);
     db.close();
   });
 });
@@ -63,7 +63,7 @@ describe('migration v1 → v2', () => {
     v1.close();
 
     const v2 = await openAppDb(name);
-    expect(v2.version).toBe(2);
+    expect(v2.version).toBe(3);
     expect(await v2.get('tracks', 'a')).toMatchObject({ name: 'old' });
     expect(await v2.count('trackPoints')).toBe(1);
     expect([...v2.objectStoreNames]).toEqual(expect.arrayContaining(['measurements', 'layers', 'maps']));

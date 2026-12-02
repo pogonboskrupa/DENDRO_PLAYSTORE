@@ -58,3 +58,15 @@ Smanjuje 3–8 MB fotografije na ~300–600 KB i **briše EXIF** (GPS, model ure
 
 ## D14 — Leaflet nikad ne dobija HTML string iz podataka
 Tooltips/popups dobijaju DOM elemente (`ui/h.ts`, samo `textContent`); atribucija iz MBTiles metapodataka se escapuje. Ime tačke ili KML opis ne mogu izvršiti skriptu.
+
+## D15 — Online podloge: OpenTopoMap ugrađen, ostalo preko korisničkog URL-a
+**Odluka (vlasnik, 2026-12):** zadana podloga je OpenTopoMap (CC-BY-SA, atribucija vidljiva). Korisnik može dodati bilo koji https XYZ izvor ("Dodaj online kartu (URL)"), uključujući satelitske.
+**Zašto ne ugrađen Google/Esri satelit:** Google zabranjuje korištenje pločica izvan Maps SDK-a; Esri World Imagery traži licencu za komercijalnu upotrebu. Ugrađeni URL u plaćenoj aplikaciji = rizik uklanjanja s Playa i pravnog zahtjeva. URL koji korisnik sam unese nije dio isporučenog koda (isti model kao Locus/OruxMaps); `check:policy` i dalje zabranjuje te hostove u kodu.
+**Posljedice:**
+- CSP: `img-src` dozvoljava `https:` (samo slike); `script-src`/`connect-src`/`default-src` ostaju lokalni — `check:policy` to provjerava.
+- Privatnost: tile serveri vide IP i područje koje se gleda. Data safety: lokacija/podaci korisnika se ne šalju; online podloge treba opisati u politici privatnosti.
+- OpenTopoMap traži umjerenu upotrebu. Kod većeg broja korisnika preći na plaćenog provajdera (MapTiler i sl.) — mijenja se samo `src/map/basemaps.ts`.
+- Online pločice se ne keširaju za offline rad; za teren bez signala i dalje služe MBTiles karte.
+
+## D16 — Bosanski je zadani jezik
+Aplikacija se uvijek otvara na bosanskom, bez obzira na jezik telefona; engleski je izbor u Postavkama. Sve greške imaju stabilne kodove (ImportError, native plugin kodovi, geolokacija) i prevode se — korisnik ne vidi engleske tehničke poruke osim u zagradi kod neočekivanih grešaka.

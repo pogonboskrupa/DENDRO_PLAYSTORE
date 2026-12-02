@@ -155,13 +155,22 @@ export const BgLocation = registerPlugin<BgLocationPlugin>('BgLocation', {
   web: () => new BgLocationWeb(),
 });
 
+/** Carries a stable code so the UI can show a translated message. */
+export class LocationError extends Error {
+  constructor(readonly code: 'GEO_DENIED' | 'GEO_UNAVAILABLE' | 'GEO_TIMEOUT') {
+    super(code);
+    this.name = 'LocationError';
+  }
+}
+
 export function getCurrentFix(timeoutMs = 20_000): Promise<Fix> {
   return new Promise((resolve, reject) => {
     if (!('geolocation' in navigator)) {
-      reject(new Error('Geolocation not supported'));
+      reject(new LocationError('GEO_UNAVAILABLE'));
       return;
     }
-    navigator.geolocation.getCurrentPosition((p) => resolve(toFix(p)), (e) => reject(new Error(e.message)), {
+    const codes = { 1: 'GEO_DENIED', 2: 'GEO_UNAVAILABLE', 3: 'GEO_TIMEOUT' } as const;
+    navigator.geolocation.getCurrentPosition((p) => resolve(toFix(p)), (e) => reject(new LocationError(codes[e.code as 1 | 2 | 3] ?? 'GEO_UNAVAILABLE')), {
       enableHighAccuracy: true,
       timeout: timeoutMs,
       maximumAge: 10_000,

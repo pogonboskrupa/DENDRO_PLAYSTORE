@@ -23,6 +23,7 @@ async function seeded() {
     id: 'l1', name: 'Odsjeci', source: 'geojson', createdAt: 7, visible: true,
     geojson: { type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'Point', coordinates: [17, 44] }, properties: {} }] },
   });
+  await db.put('onlineMaps', { id: 'o1', name: 'Moja', urlTemplate: 'https://t.example.com/{z}/{x}/{y}.png', maxZoom: 19, attribution: 't.example.com', createdAt: 8 });
   return { db, photos, track };
 }
 
@@ -30,7 +31,7 @@ describe('backup', () => {
   it('round-trips into an empty install, photos included', async () => {
     const src = await seeded();
     const { bytes, counts } = await createBackup(src.db, src.photos, '0.1.0', 1000);
-    expect(counts).toEqual({ tracks: 1, trackPoints: 2, waypoints: 1, measurements: 1, layers: 1, photos: 1 });
+    expect(counts).toEqual({ tracks: 1, trackPoints: 2, waypoints: 1, measurements: 1, layers: 1, onlineMaps: 1, photos: 1 });
 
     const db = await openAppDb(`bk-${++n}`);
     const photos = createMemoryPhotoStore();
@@ -56,7 +57,7 @@ describe('backup', () => {
     const manifest = { format: 'bih-sumar-backup', formatVersion: 1, schemaVersion: 99, createdAt: 1, appVersion: 'x' };
     await expect(restoreBackup(db, photos, zipSync({ 'manifest.json': strToU8(JSON.stringify(manifest)) }))).rejects.toThrow(/newer/);
 
-    const ok = { ...manifest, schemaVersion: 2 };
+    const ok = { ...manifest, schemaVersion: 3 };
     const bad = zipSync({
       'manifest.json': strToU8(JSON.stringify(ok)),
       'waypoints.json': strToU8(JSON.stringify([{ id: 'new', lat: 44, lon: 17, name: 'a', note: '', createdAt: 1 }])),
@@ -84,7 +85,7 @@ describe('backup', () => {
     const src = await seeded();
     const files = unzipSync((await createBackup(src.db, src.photos, '0.1.0')).bytes);
     expect(Object.keys(files).sort()).toEqual(
-      ['layers.json', 'manifest.json', 'measurements.json', `photos/${PHOTO}`, 'trackPoints.json', 'tracks.json', 'waypoints.json'].sort(),
+      ['layers.json', 'manifest.json', 'measurements.json', 'onlineMaps.json', `photos/${PHOTO}`, 'trackPoints.json', 'tracks.json', 'waypoints.json'].sort(),
     );
   });
 

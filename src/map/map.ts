@@ -21,6 +21,18 @@ function propertiesPopup(props: Readonly<Record<string, unknown>>): HTMLElement 
   return h('table', { class: 'props' }, ...rows);
 }
 
+/** Everything the map needs to draw a base layer, whatever its origin. */
+export type BaseSource =
+  | { readonly kind: 'none' }
+  | { readonly kind: 'offline'; readonly map: OfflineMap }
+  | { readonly kind: 'online'; readonly id: string; readonly urlTemplate: string; readonly subdomains: string; readonly maxNativeZoom: number; readonly attribution: string };
+
+export interface MapLabels {
+  readonly zoomIn: string;
+  readonly zoomOut: string;
+  readonly noBaseMap: string;
+}
+
 export interface MapView {
   readonly map: L.Map;
   showFix(fix: Fix, follow?: boolean): void;
@@ -31,14 +43,16 @@ export interface MapView {
   setMeasurements(ms: readonly Measurement[]): void;
   setImportedLayer(id: string, data: GeoJsonFeatureCollection | null): void;
   fitLayer(id: string): void;
-  setBaseMap(m: OfflineMap | null, fallbackAttribution: string): void;
+  setBase(source: BaseSource): void;
+  setLabels(labels: MapLabels): void;
   fitTo(points: readonly LatLonPoint[]): void;
   center(): LatLonPoint;
   readonly draft: L.LayerGroup;
   destroy(): void;
 }
 
-export function createMap(container: HTMLElement, emptyAttribution: string): MapView {
+export function createMap(container: HTMLElement, initialLabels: MapLabels): MapView {
+  let labels = initialLabels;
   const map = L.map(container, {
     center: DEFAULT_VIEW,
     zoom: DEFAULT_ZOOM,
@@ -49,7 +63,7 @@ export function createMap(container: HTMLElement, emptyAttribution: string): Map
   });
   map.attributionControl.setPrefix(false);
   L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(map);
-  L.control.zoom({ position: 'bottomright' }).addTo(map);
+  let zoom = L.control.zoom({ position: 'bottomright', zoomInTitle: labels.zoomIn, zoomOutTitle: labels.zoomOut }).addTo(map);
 
   // circleMarker avoids Leaflet's default PNG icons, whose URLs break under bundling.
   const position = L.circleMarker(DEFAULT_VIEW, { radius: 8, color: '#fff', weight: 3, fillColor: '#1a73e8', fillOpacity: 1 });
@@ -61,8 +75,40 @@ export function createMap(container: HTMLElement, emptyAttribution: string): Map
   const draft = L.layerGroup().addTo(map);
   const imported = new Map<string, L.GeoJSON>();
   let base: L.TileLayer | null = null;
-  let baseAttribution = emptyAttribution;
-  map.attributionControl.addAttribution(escapeHtml(emptyAttribution));
+  let baseSource: BaseSource = { kind: 'none' };
+  let baseAttribution = escapeHtml(labels.noBaseMap);
+  map.attributionControl.addAttribution(baseAttribution);
+
+  const applyBase = (source: BaseSource) => {
+    base?.remove();
+    base = null;
+    baseSource = source;
+    map.attributionControl.removeAttribution(baseAttribution);
+    baseAttribution = escapeHtml(
+      source.kind === 'none' ? labels.noBaseMap : source.kind === 'offline' ? source.map.attribution || source.map.name : source.attribution,
+    );
+    map.attributionControl.addAttribution(baseAttribution);
+    if (source.kind === 'online') {
+      base = L.tileLayer(source.urlTemplate, {
+        subdomains: source.subdomains || 'abc',
+        maxNativeZoom: source.maxNativeZoom,
+        maxZoom: 20,
+        // Don't send the app origin as Referer path details; host-only is enough for providers.
+        referrerPolicy: 'strict-origin-when-cross-origin',
+      });
+    } else if (source.kind === 'offline') {
+      const m = source.map;
+      const bounds = m.bounds ? L.latLngBounds([m.bounds[1], m.bounds[0]], [m.bounds[3], m.bounds[2]]) : null;
+      base = L.tileLayer(tileUrlTemplate(m.id), {
+        minNativeZoom: m.minZoom,
+        maxNativeZoom: m.maxZoom,
+        maxZoom: 20,
+        ...(bounds ? { bounds } : {}),
+      });
+      if (bounds && !map.getBounds().intersects(bounds)) map.fitBounds(bounds);
+    }
+    base?.addTo(map).bringToBack();
+  };
 
   const fit = (pts: readonly LatLonPoint[]) => {
     if (pts.length === 0) return;
@@ -124,23 +170,20 @@ export function createMap(container: HTMLElement, emptyAttribution: string): Map
       const b = imported.get(id)?.getBounds();
       if (b?.isValid()) map.fitBounds(b, { padding: [24, 24], maxZoom: 17 });
     },
-    setBaseMap(m, fallbackAttribution) {
-      base?.remove();
-      base = null;
-      map.attributionControl.removeAttribution(baseAttribution);
-      baseAttribution = m ? escapeHtml(m.attribution || m.name) : escapeHtml(fallbackAttribution);
-      map.attributionControl.addAttribution(baseAttribution);
-      if (!m) return;
-      base = L.tileLayer(tileUrlTemplate(m.id), {
-        minNativeZoom: m.minZoom,
-        maxNativeZoom: m.maxZoom,
-        maxZoom: 20,
-        ...(m.bounds ? { bounds: L.latLngBounds([m.bounds[1], m.bounds[0]], [m.bounds[3], m.bounds[2]]) } : {}),
-      });
-      base.addTo(map).bringToBack();
-      if (m.bounds && !map.getBounds().intersects(L.latLngBounds([m.bounds[1], m.bounds[0]], [m.bounds[3], m.bounds[2]]))) {
-        map.fitBounds([[m.bounds[1], m.bounds[0]], [m.bounds[3], m.bounds[2]]]);
-      }
+    setBase(source) {
+      const same =
+        source.kind === baseSource.kind &&
+        (source.kind === 'none' ||
+          (source.kind === 'online' && baseSource.kind === 'online' && source.id === baseSource.id && source.urlTemplate === baseSource.urlTemplate) ||
+          (source.kind === 'offline' && baseSource.kind === 'offline' && source.map.id === baseSource.map.id));
+      // Rebuilding an identical layer would flash the map and refetch tiles on every refresh().
+      if (!same) applyBase(source);
+    },
+    setLabels(next) {
+      labels = next;
+      zoom.remove();
+      zoom = L.control.zoom({ position: 'bottomright', zoomInTitle: labels.zoomIn, zoomOutTitle: labels.zoomOut }).addTo(map);
+      if (baseSource.kind === 'none') applyBase(baseSource);
     },
     fitTo: fit,
     center() {

@@ -15,8 +15,8 @@ export function showLocationDisclosure(): Promise<boolean> {
   });
 }
 
-export function showAbout(): void {
-  byId('dlg-about', HTMLDialogElement).showModal();
+export function showSettings(): void {
+  byId('dlg-settings', HTMLDialogElement).showModal();
 }
 
 export interface DialogAction {

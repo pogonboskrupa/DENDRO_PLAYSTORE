@@ -49,7 +49,15 @@ else {
   for (const m of html.matchAll(/<(script|link)\b[^>]*\b(?:src|href)="([^"]+)"/g)) {
     if (/^(https?:)?\/\//i.test(m[2])) fail(`Remote ${m[1]} in dist/index.html: ${m[2]}`);
   }
-  if (!/Content-Security-Policy/.test(html)) fail('CSP meta tag missing from dist/index.html');
+  const csp = html.match(/Content-Security-Policy"\s+content="([^"]+)"/)?.[1];
+  if (!csp) fail('CSP meta tag missing from dist/index.html');
+  else {
+    const directive = (name) => csp.split(';').map((d) => d.trim()).find((d) => d.startsWith(`${name} `)) ?? '';
+    // Remote images (map tiles) are fine; remote code or data connections are not.
+    for (const name of ['script-src', 'connect-src', 'default-src']) {
+      if (/https?:|\*/.test(directive(name))) fail(`CSP ${name} must stay local-only: "${directive(name)}"`);
+    }
+  }
 }
 
 // 4. No server SDKs, analytics or ad libraries in dependencies

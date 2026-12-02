@@ -3,10 +3,11 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <!-- Everything is bundled locally: no CDN, no remote code (Play: Device and Network Abuse). -->
+    <!-- Code is bundled locally: no CDN, no remote code (Play: Device and Network Abuse).
+         Only map tile IMAGES may come from https hosts (online base maps). -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"
     />
     <meta name="color-scheme" content="light dark" />
     <title>BiH Šumar</title>
@@ -14,18 +15,11 @@
   <body>
     <header class="topbar">
       <h1 class="title">BiH Šumar</h1>
-      <label class="lang">
-        <span class="visually-hidden" data-i18n="menu.language"></span>
-        <select id="sel-locale">
-          <option value="bs">BS</option>
-          <option value="en">EN</option>
-        </select>
-      </label>
-      <button id="btn-about" class="icon-btn" type="button" data-i18n-title="menu.about">ⓘ</button>
+      <button id="btn-settings" class="icon-btn" type="button" data-i18n-title="menu.settings">⚙</button>
       <button id="btn-menu" class="icon-btn" type="button" data-i18n-title="menu.open">☰</button>
     </header>
 
-    <main id="map" aria-label="Map"></main>
+    <main id="map" aria-label="Karta"></main>
 
     <div id="measure-bar" class="measure-bar" hidden></div>
     <aside id="sheet" class="sheet" hidden></aside>
@@ -51,10 +45,19 @@
       </form>
     </dialog>
 
-    <dialog id="dlg-about">
+    <dialog id="dlg-settings">
       <form method="dialog">
-        <h2>BiH Šumar <small id="app-version"></small></h2>
+        <h2 data-i18n="menu.settings"></h2>
+        <label>
+          <span data-i18n="menu.language"></span>
+          <select id="sel-locale" class="field">
+            <option value="bs">Bosanski</option>
+            <option value="en">English</option>
+          </select>
+        </label>
+        <h3><span data-i18n="menu.about"></span> · BiH Šumar <small id="app-version"></small></h3>
         <p data-i18n="about.offline"></p>
+        <p data-i18n="about.online"></p>
         <p data-i18n="about.disclaimer"></p>
         <menu><button value="close" class="primary" data-i18n="common.close"></button></menu>
       </form>
