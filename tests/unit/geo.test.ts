@@ -44,5 +44,6 @@ describe('geo', () => {
     expect(formatDistance(1534)).toBe('1.53 km');
     expect(formatArea(512)).toBe('512 m²');
     expect(formatArea(25_000)).toBe('2.50 ha');
+    expect(formatArea(2_779_960_000)).toBe('2780.0 km²');
   });
 });

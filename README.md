@@ -13,11 +13,16 @@ src/
   config/        app identitet (APP_ID, APP_NAME)
   core/i18n/     bs (izvor) + en, tipizirani ključevi
   core/storage/  IndexedDB šema + migracije, postavke
-  core/platform/ BgLocation plugin (TS ugovor + web fallback)
-  map/           Leaflet, podloge
-  rec/           snimanje traga, filter fixeva, repozitorij
-  ui/            DOM helperi, dijalozi, stilovi
-android/app/src/main/java/com/bihsumar/app/gps/   LocationService (FGS type=location) + plugin
+  core/platform/ BgLocation plugin (TS ugovor + web fallback s journalom)
+  geo/           udaljenost, površina, nagib
+  map/           Leaflet, offline karte, DEM sampler
+  rec/           snimanje, filter (spike/jitter/auto-pauza), statistika, oporavak
+  features/      tačke, fotografije, mjerenja, profil
+  io/            GPX/KML/KMZ/GeoJSON, ZIP backup, dijeljenje
+  app/           UI kontroleri (panel, dijalozi, mjerenje)
+  ui/            DOM helperi, stilovi
+android/app/src/main/java/com/bihsumar/app/gps/    LocationService + FixJournal + plugin
+android/app/src/main/java/com/bihsumar/app/maps/   MBTiles/SQLiteDB tile server + SAF uvoz
 scripts/check-policy.mjs                          Play/privatnost pravila kao test
 ```
 
@@ -36,6 +41,12 @@ Provjere (iste kao CI):
 
 ```bash
 npm run typecheck && npm test && npm run build && npm run check:policy && npm run test:e2e
+```
+
+JVM testovi native koda:
+
+```bash
+cd android && ./gradlew testDebugUnitTest
 ```
 
 Android (traži Android SDK / Android Studio):

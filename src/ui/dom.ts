@@ -19,11 +19,27 @@ export function applyTranslations(root: ParentNode, translate: (key: string) => 
   }
 }
 
-let toastTimer: ReturnType<typeof setTimeout> | undefined;
+const queue: { message: string; ms: number }[] = [];
+let showing = false;
+
+/** Queued, so a later message (e.g. backup reminder) never hides an earlier one (e.g. track recovered). */
 export function toast(message: string, ms = 4000): void {
+  if (queue.some((q) => q.message === message)) return;
+  queue.push({ message, ms });
+  if (!showing) showNext();
+}
+
+function showNext(): void {
+  const next = queue.shift();
   const el = byId('toast', HTMLDivElement);
-  el.textContent = message;
+  if (!next) {
+    showing = false;
+    el.hidden = true;
+    return;
+  }
+  showing = true;
+  el.textContent = next.message;
   el.hidden = false;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (el.hidden = true), ms);
+  // Shorter while others wait, so a burst of messages doesn't take forever.
+  setTimeout(showNext, queue.length > 0 ? Math.min(next.ms, 2500) : next.ms);
 }

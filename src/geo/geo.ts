@@ -61,5 +61,6 @@ export function formatDistance(m: number): string {
 
 export function formatArea(m2: number): string {
   if (m2 < 10_000) return `${Math.round(m2)} m²`;
-  return `${(m2 / 10_000).toFixed(m2 < 1_000_000 ? 2 : 1)} ha`;
+  if (m2 < 10_000_000) return `${(m2 / 10_000).toFixed(m2 < 1_000_000 ? 2 : 1)} ha`;
+  return `${(m2 / 1_000_000).toFixed(1)} km²`;
 }

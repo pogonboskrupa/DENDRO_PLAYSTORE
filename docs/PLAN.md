@@ -164,7 +164,7 @@ Provjeriti i navesti u ekranu "Licence": Leaflet (BSD-2), Turf (MIT), proj4js (M
 - Lokalni JS (bez CDN-a). Izbaciti Supabase, auth, red za slanje, update.
 - IndexedDB sloj za podatke + migracije.
 
-**Faza 2 — jezgro funkcija (3–5 sedmica)**
+**Faza 2 — jezgro funkcija (3–5 sedmica)** — *implementirano, v. DECISIONS D10–D14; čeka test na uređajima*
 - Snimanje traga (+ oporavak, auto-pauza, uglačavanje) — prenijeti zajedno s testovima (trag-povratak, gps-bg-buffer, crash testovi).
 - Tačke, fotografije s opisom, mjerenja, profil.
 - Offline karte (uvoz MBTiles/SQLiteDB), DEM paket za offline.

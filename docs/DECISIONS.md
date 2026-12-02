@@ -40,3 +40,21 @@ Kratko: šta je odlučeno, zašto, i šta bi promijenilo odluku. Novije odluke i
 
 ## D9 — Release: R8 uključen, potpisivanje iz `android/keystore.properties` (van gita)
 CI pravi samo nepotpisan AAB/debug APK — upload ključ nikad ne ide u CI ni repo.
+
+## D10 — Native journal je izvor istine dok traje snimanje (Faza 2)
+**Odluka:** `LocationService` svaki fix prvo upisuje u `filesDir/track-journal/<trackId>.log` (flush po fixu, fsync svakih 15), pa tek onda javlja JS-u. Konfiguracija je u `SharedPreferences`, servis je `START_STICKY`.
+**Zašto:** WebView i proces mogu umrijeti u bilo kom trenutku (Xiaomi/Samsung battery manageri). IndexedDB je projekcija journala: jedinstveni indeks `[trackId, seq]` čini replay idempotentnim, a journal se briše tek nakon uspješnog drainanja.
+**Ograničenje:** nakon reboota servis se ne pokreće sam (nema BOOT receivera); trag se finalizira kao "prekinut" pri sljedećem otvaranju.
+
+## D11 — Offline pločice serviraju se natively kroz `BridgeWebViewClient`
+**Zašto:** MBTiles fajlovi imaju više GB; ne smiju kroz JS memoriju ni bridge (base64). Isti origin (`https://localhost/_offline_tiles/…`) znači i da se DEM pikseli mogu čitati iz canvasa bez CORS problema. Uvoz ide kroz SAF (`ACTION_OPEN_DOCUMENT`), bez ikakve storage dozvole.
+**Rizik:** Capacitor može promijeniti `BridgeWebViewClient` API pri major upgradeu — pokriveno ručnim testom na uređaju.
+
+## D12 — Validacija svih ulaznih fajlova kroz zod
+GPX/KML/KMZ/GeoJSON i backup ZIP su nepovjerljiv ulaz (dijele se preko Vibera/maila). Loši objekti se preskaču i broje; backup se odbija cijeli ako ijedan zapis nije validan, prije bilo kakvog upisa. Zip-bomb zaštita provjerava broj i deklarisane veličine prije inflate-a.
+
+## D13 — Fotografije: re-encode u JPEG ≤ 2048 px
+Smanjuje 3–8 MB fotografije na ~300–600 KB i **briše EXIF** (GPS, model uređaja) — fotografija podijeljena iz backupa ne curi metapodatke. Pozicija je ionako u tački.
+
+## D14 — Leaflet nikad ne dobija HTML string iz podataka
+Tooltips/popups dobijaju DOM elemente (`ui/h.ts`, samo `textContent`); atribucija iz MBTiles metapodataka se escapuje. Ime tačke ili KML opis ne mogu izvršiti skriptu.

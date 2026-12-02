@@ -1,0 +1,330 @@
+import { APP_NAME } from '../config/app';
+import { blobToBytes } from '../core/bytes';
+import type { MessageKey } from '../core/i18n';
+import type { OfflineMap } from '../core/storage/schema';
+import { listWaypoints } from '../features/waypointRepo';
+import { measure } from '../features/measure';
+import { formatArea, formatDistance } from '../geo/geo';
+import { backupDue, createBackup, restoreBackup } from '../io/backup';
+import { safeFileName } from '../io/collect';
+import { importGeoFile } from '../io/importer';
+import { MIME, pickFile, shareFile } from '../io/share';
+import { importOfflineMap, OfflineMaps, offlineMapsSupported, removeOfflineMap } from '../map/offlineMaps';
+import { deleteTrack, getTrackPoints, listTracks, newId, renameTrack } from '../rec/trackRepo';
+import { trackStats } from '../rec/trackStats';
+import { confirmDialog, promptDialog } from '../ui/dialogs';
+import { byId, toast } from '../ui/dom';
+import { h } from '../ui/h';
+import { errorMessage, formatBytes, formatDuration, type App } from './context';
+import { exportSelection } from './exporting';
+import { showProfile } from './profileDialog';
+import { openWaypointEditor } from './waypointDialog';
+
+export const TABS = ['tracks', 'waypoints', 'measurements', 'layers', 'maps', 'backup'] as const;
+export type Tab = (typeof TABS)[number];
+
+const tabLabel: Record<Tab, MessageKey> = {
+  tracks: 'tab.tracks',
+  waypoints: 'tab.waypoints',
+  measurements: 'tab.measurements',
+  layers: 'tab.layers',
+  maps: 'tab.maps',
+  backup: 'tab.backup',
+};
+
+export interface Sheet {
+  open(tab?: Tab): Promise<void>;
+  close(): void;
+  readonly isOpen: boolean;
+  render(): Promise<void>;
+}
+
+const btn = (label: string, onclick: () => unknown, cls = '') =>
+  h('button', { type: 'button', class: cls, onclick: () => void onclick() }, label);
+
+const row = (title: string, subtitle: string, ...actions: HTMLElement[]) =>
+  h('li', { class: 'row' }, h('div', { class: 'row-text' }, h('strong', {}, title), h('span', { class: 'muted' }, subtitle)), h('div', { class: 'row-actions' }, ...actions));
+
+export function createSheet(app: App, closeMap: () => void): Sheet {
+  const root = byId('sheet', HTMLElement);
+  let current: Tab = 'tracks';
+
+  const confirmDelete = (name: string) => confirmDialog(app.t, app.t('confirm.delete', { name }));
+
+  async function tracksTab(): Promise<Node[]> {
+    const { t } = app;
+    const tracks = await listTracks(app.db);
+    const items = await Promise.all(
+      tracks.map(async (tr) => {
+        const pts = await getTrackPoints(app.db, tr.id);
+        const s = trackStats(pts);
+        const live = app.recorder.currentTrackId === tr.id;
+        return row(
+          `${live ? '● ' : ''}${tr.name}`,
+          t('track.stats', { length: formatDistance(s.lengthM), duration: formatDuration(s.durationMs), ascent: Math.round(s.ascentM) }),
+          btn(t('action.show'), () => (app.view.showTrack(pts), closeMap())),
+          btn(t('action.profile'), () => showProfile(app, tr.name, pts)),
+          btn(t('action.export'), () => exportSelection(app, tr.name, { trackIds: [tr.id], waypointIds: [], measurementIds: [] })),
+          btn(t('action.rename'), async () => {
+            const name = await promptDialog(t, t('action.rename'), tr.name);
+            if (name) await renameTrack(app.db, tr.id, name);
+            await app.refresh();
+          }),
+          live
+            ? h('span')
+            : btn(t('action.delete'), async () => {
+                if (await confirmDelete(tr.name)) await deleteTrack(app.db, tr.id);
+                await app.refresh();
+              }, 'danger'),
+        );
+      }),
+    );
+    return [list(items)];
+  }
+
+  async function waypointsTab(): Promise<(Node | null)[]> {
+    const { t } = app;
+    const wps = await listWaypoints(app.db);
+    return [
+      h('div', { class: 'toolbar' },
+        btn(`＋ ${t('waypoint.add')}`, () => openWaypointEditor(app), 'primary'),
+        wps.length > 0 ? btn(t('export.all', { format: 'GPX/KMZ' }), () => exportSelection(app, `${APP_NAME} tacke`, { trackIds: [], measurementIds: [] })) : null,
+      ),
+      list(
+        wps.map((wp) =>
+          row(
+            wp.name,
+            `${wp.note.slice(0, 80)}${(wp.photos?.length ?? 0) > 0 ? ` · 📷 ${wp.photos!.length}` : ''}`,
+            btn(t('action.show'), () => (app.view.fitTo([wp]), closeMap())),
+            btn(t('action.edit'), () => openWaypointEditor(app, wp)),
+          ),
+        ),
+      ),
+    ];
+  }
+
+  async function measurementsTab(): Promise<Node[]> {
+    const { t } = app;
+    const ms = (await app.db.getAllFromIndex('measurements', 'byCreated')).reverse();
+    return [
+      list(
+        ms.map((m) => {
+          const r = measure(m.kind, m.points);
+          return row(
+            m.name,
+            m.kind === 'polygon' ? `${formatArea(r.areaM2)} · ${formatDistance(r.perimeterM)}` : formatDistance(r.lengthM),
+            btn(t('action.show'), () => (app.view.fitTo(m.points), closeMap())),
+            m.kind === 'line' ? btn(t('action.profile'), () => showProfile(app, m.name, m.points)) : h('span'),
+            btn(t('action.export'), () => exportSelection(app, m.name, { trackIds: [], waypointIds: [], measurementIds: [m.id] })),
+            btn(t('action.delete'), async () => {
+              if (await confirmDelete(m.name)) await app.db.delete('measurements', m.id);
+              await app.refresh();
+            }, 'danger'),
+          );
+        }),
+      ),
+    ];
+  }
+
+  async function layersTab(): Promise<Node[]> {
+    const { t } = app;
+    const layers = await app.db.getAll('layers');
+    const doImport = async () => {
+      const file = await pickFile('.gpx,.kml,.kmz,.geojson,.json,application/gpx+xml,application/vnd.google-earth.kml+xml,application/vnd.google-earth.kmz,application/geo+json,application/json');
+      if (!file) return;
+      try {
+        const res = importGeoFile(file.name, await blobToBytes(file));
+        await app.db.put('layers', {
+          id: newId(),
+          name: file.name.slice(0, 200),
+          source: res.source,
+          createdAt: Date.now(),
+          visible: true,
+          geojson: res.collection,
+        });
+        toast(t('layers.imported', { count: res.collection.features.length, skipped: res.skipped }));
+        await app.refresh();
+      } catch (err) {
+        toast(t('layers.importError', { reason: errorMessage(err) }));
+      }
+    };
+    return [
+      h('div', { class: 'toolbar' }, btn(t('layers.import'), doImport, 'primary')),
+      list(
+        layers.map((l) => {
+          const toggle = h('input', { type: 'checkbox', 'aria-label': t('layers.visible') });
+          toggle.checked = l.visible;
+          toggle.addEventListener('change', async () => {
+            await app.db.put('layers', { ...l, visible: toggle.checked });
+            await app.refresh();
+          });
+          return row(
+            l.name,
+            `${l.source.toUpperCase()} · ${l.geojson.features.length}`,
+            h('label', { class: 'check' }, toggle, t('layers.visible')),
+            btn(t('action.show'), () => (app.view.fitLayer(l.id), closeMap())),
+            btn(t('action.delete'), async () => {
+              if (await confirmDelete(l.name)) await app.db.delete('layers', l.id);
+              await app.refresh();
+            }, 'danger'),
+          );
+        }),
+      ),
+    ];
+  }
+
+  async function mapsTab(): Promise<Node[]> {
+    const { t } = app;
+    const maps = await app.db.getAll('maps');
+    const activeBase = (await app.db.get('meta', 'activeBaseMap')) ?? '';
+    const activeDem = (await app.db.get('meta', 'activeDem')) ?? '';
+    const progress = h('p', { class: 'muted', role: 'status' });
+
+    const doImport = async () => {
+      const handle = await OfflineMaps.addListener('importProgress', (p) => {
+        progress.textContent = t('maps.importing', { percent: p.total > 0 ? `${Math.round((p.copied / p.total) * 100)} %` : formatBytes(p.copied) });
+      });
+      try {
+        const m = await importOfflineMap(app.db);
+        await app.db.put('meta', m.id, m.kind === 'dem' ? 'activeDem' : 'activeBaseMap');
+        toast(t('maps.imported', { name: m.name }));
+      } catch (err) {
+        if (!/cancel/i.test(errorMessage(err))) toast(t('maps.importError', { reason: errorMessage(err) }));
+      } finally {
+        await handle.remove();
+        await app.refresh();
+      }
+    };
+
+    const radio = (group: 'activeBaseMap' | 'activeDem', id: string, label: string, checked: boolean) => {
+      const r = h('input', { type: 'radio', name: group, value: id });
+      r.checked = checked;
+      r.addEventListener('change', async () => {
+        await app.db.put('meta', id, group);
+        await app.refresh();
+      });
+      return h('label', { class: 'check' }, r, label);
+    };
+    const mapRow = (m: OfflineMap, group: 'activeBaseMap' | 'activeDem', active: string) =>
+      row(
+        m.name,
+        t('maps.zoom', { min: m.minZoom, max: m.maxZoom, size: formatBytes(m.sizeBytes) }),
+        radio(group, m.id, t(group === 'activeDem' ? 'maps.dem' : 'maps.base'), active === m.id),
+        btn(t('action.delete'), async () => {
+          if (!(await confirmDelete(m.name))) return;
+          await removeOfflineMap(app.db, m.id);
+          if (active === m.id) await app.db.delete('meta', group);
+          await app.refresh();
+        }, 'danger'),
+      );
+
+    return [
+      offlineMapsSupported() ? h('div', { class: 'toolbar' }, btn(t('maps.import'), doImport, 'primary')) : h('p', { class: 'muted' }, t('maps.unsupported')),
+      progress,
+      h('h3', {}, t('maps.base')),
+      list([row(t('maps.none'), '', radio('activeBaseMap', '', t('maps.base'), activeBase === '')), ...maps.filter((m) => m.kind === 'raster').map((m) => mapRow(m, 'activeBaseMap', String(activeBase)))], false),
+      h('h3', {}, t('maps.dem')),
+      list(maps.filter((m) => m.kind === 'dem').map((m) => mapRow(m, 'activeDem', String(activeDem)))),
+    ];
+  }
+
+  async function backupTab(): Promise<(Node | null)[]> {
+    const { t } = app;
+    const last = await app.db.get('meta', 'lastBackupAt');
+    const lastAt = typeof last === 'number' ? last : null;
+    const hasData = (await app.db.count('tracks')) + (await app.db.count('waypoints')) + (await app.db.count('measurements')) > 0;
+
+    const doBackup = async () => {
+      try {
+        const { bytes, counts } = await createBackup(app.db, app.photos, __APP_VERSION__);
+        const stamp = new Date().toISOString().slice(0, 10);
+        await shareFile(safeFileName(`${APP_NAME} backup ${stamp}`, 'zip'), bytes, MIME.zip);
+        await app.db.put('meta', Date.now(), 'lastBackupAt');
+        toast(t('backup.created', { ...counts }));
+      } catch (err) {
+        toast(t('backup.error', { reason: errorMessage(err) }));
+      }
+      await render();
+    };
+    const doRestore = async () => {
+      const file = await pickFile('.zip,application/zip');
+      if (!file || !(await confirmDialog(t, t('backup.confirmRestore'), t('backup.restore')))) return;
+      try {
+        const counts = await restoreBackup(app.db, app.photos, await blobToBytes(file));
+        toast(t('backup.restored', { ...counts }));
+      } catch (err) {
+        toast(t('backup.error', { reason: errorMessage(err) }));
+      }
+      await app.refresh();
+    };
+
+    return [
+      backupDue(lastAt, Date.now(), hasData) ? h('p', { class: 'warn' }, t('backup.due')) : null,
+      h('p', {}, lastAt ? t('backup.last', { date: new Date(lastAt).toLocaleString(app.locale) }) : t('backup.never')),
+      h('p', { class: 'muted' }, t('backup.info')),
+      h('div', { class: 'toolbar' }, btn(t('backup.create'), doBackup, 'primary'), btn(t('backup.restore'), doRestore)),
+      h('h3', {}, t('export.title')),
+      h('div', { class: 'toolbar' },
+        btn(t('export.all', { format: 'KMZ' }), () => exportSelection(app, APP_NAME, {}, 'kmz')),
+        btn(t('export.all', { format: 'GPX' }), () => exportSelection(app, APP_NAME, {}, 'gpx')),
+      ),
+    ];
+  }
+
+  function list(items: readonly HTMLElement[], showEmpty = true): HTMLElement {
+    return items.length === 0 && showEmpty ? h('p', { class: 'muted' }, app.t('list.empty')) : h('ul', { class: 'list' }, ...items);
+  }
+
+  const builders: Record<Tab, () => Promise<(Node | null)[]>> = {
+    tracks: tracksTab,
+    waypoints: waypointsTab,
+    measurements: measurementsTab,
+    layers: layersTab,
+    maps: mapsTab,
+    backup: backupTab,
+  };
+
+  async function render(): Promise<void> {
+    if (root.hidden) return;
+    const nav = h(
+      'nav',
+      { class: 'tabs', role: 'tablist' },
+      ...TABS.map((tab) =>
+        h('button', {
+          type: 'button',
+          role: 'tab',
+          'aria-selected': String(tab === current),
+          'data-tab': tab,
+          onclick: () => void open(tab),
+        }, app.t(tabLabel[tab])),
+      ),
+      h('button', { type: 'button', class: 'sheet-close', 'aria-label': app.t('common.close'), onclick: () => close() }, '×'),
+    );
+    let content: (Node | null)[];
+    try {
+      content = await builders[current]();
+    } catch (err) {
+      content = [h('p', { class: 'warn' }, errorMessage(err))];
+    }
+    root.replaceChildren(nav, h('div', { class: 'sheet-body', role: 'tabpanel' }, ...content.filter((n): n is Node => n !== null)));
+  }
+
+  async function open(tab: Tab = current): Promise<void> {
+    current = tab;
+    root.hidden = false;
+    await render();
+  }
+
+  function close(): void {
+    root.hidden = true;
+  }
+
+  return {
+    open,
+    close,
+    render,
+    get isOpen() {
+      return !root.hidden;
+    },
+  };
+}
