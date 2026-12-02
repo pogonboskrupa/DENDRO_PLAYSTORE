@@ -1,0 +1,100 @@
+:root {
+  --bg: #ffffff;
+  --fg: #1b1f1c;
+  --muted: #5b655e;
+  --accent: #2f6f3e;
+  --danger: #c92a2a;
+  --surface: #f3f5f2;
+  --shadow: 0 2px 8px rgb(0 0 0 / 0.25);
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #141714;
+    --fg: #e7ebe7;
+    --muted: #9aa59d;
+    --accent: #6fbf7f;
+    --surface: #1f241f;
+  }
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); }
+body {
+  font: 16px/1.4 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  overflow: hidden;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: calc(var(--safe-top) + 6px) 12px 6px;
+  background: var(--accent);
+  color: #fff;
+  z-index: 1000;
+}
+.title { font-size: 1.1rem; margin: 0; flex: 1; }
+.lang select { font: inherit; padding: 4px; border-radius: 6px; }
+.icon-btn { background: none; border: 0; color: inherit; font-size: 1.4rem; min-width: 44px; min-height: 44px; }
+
+#map { height: 100%; width: 100%; background: var(--surface); }
+
+.fab-stack {
+  position: fixed;
+  right: 12px;
+  bottom: calc(var(--safe-bottom) + 96px);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 12px;
+  z-index: 1000;
+}
+.fab {
+  min-width: 52px;
+  min-height: 52px;
+  border-radius: 26px;
+  border: 0;
+  background: var(--bg);
+  color: var(--fg);
+  box-shadow: var(--shadow);
+  font-size: 1.4rem;
+}
+.fab-rec { font-size: 1rem; padding: 0 18px; background: var(--accent); color: #fff; }
+.fab-rec[aria-pressed='true'] { background: var(--danger); }
+
+.toast, .banner {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+  z-index: 1100;
+}
+.toast { bottom: calc(var(--safe-bottom) + 24px); background: #323232; color: #fff; }
+.banner { top: calc(var(--safe-top) + 56px); background: var(--danger); color: #fff; }
+
+dialog {
+  border: 0;
+  border-radius: 12px;
+  max-width: min(92vw, 420px);
+  background: var(--bg);
+  color: var(--fg);
+}
+dialog::backdrop { background: rgb(0 0 0 / 0.45); }
+dialog menu { display: flex; justify-content: flex-end; gap: 8px; padding: 0; margin: 16px 0 0; }
+dialog button { font: inherit; padding: 10px 14px; border-radius: 8px; border: 1px solid var(--muted); background: none; color: inherit; min-height: 44px; }
+dialog button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

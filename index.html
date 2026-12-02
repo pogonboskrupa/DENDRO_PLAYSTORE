@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="bs">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <!-- Everything is bundled locally: no CDN, no remote code (Play: Device and Network Abuse). -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="color-scheme" content="light dark" />
+    <title>BiH Šumar</title>
+  </head>
+  <body>
+    <header class="topbar">
+      <h1 class="title">BiH Šumar</h1>
+      <label class="lang">
+        <span class="visually-hidden" data-i18n="menu.language"></span>
+        <select id="sel-locale">
+          <option value="bs">BS</option>
+          <option value="en">EN</option>
+        </select>
+      </label>
+      <button id="btn-about" class="icon-btn" type="button" data-i18n-title="menu.about">ⓘ</button>
+    </header>
+
+    <main id="map" aria-label="Map"></main>
+
+    <div class="fab-stack">
+      <button id="btn-locate" class="fab" type="button" data-i18n-title="map.locate">◎</button>
+      <button id="btn-record" class="fab fab-rec" type="button" data-i18n="rec.start" aria-pressed="false"></button>
+    </div>
+
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+    <div id="banner" class="banner" role="alert" hidden></div>
+
+    <dialog id="dlg-location">
+      <form method="dialog">
+        <h2 data-i18n="disclosure.location.title"></h2>
+        <p id="disclosure-body"></p>
+        <menu>
+          <button value="cancel" data-i18n="disclosure.cancel"></button>
+          <button value="accept" class="primary" data-i18n="disclosure.continue"></button>
+        </menu>
+      </form>
+    </dialog>
+
+    <dialog id="dlg-about">
+      <form method="dialog">
+        <h2>BiH Šumar <small id="app-version"></small></h2>
+        <p data-i18n="about.offline"></p>
+        <p data-i18n="about.disclaimer"></p>
+        <menu><button value="close" class="primary" data-i18n="common.close"></button></menu>
+      </form>
+    </dialog>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

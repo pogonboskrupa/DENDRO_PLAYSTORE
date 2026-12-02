@@ -1,0 +1,8 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">BiH Šumar</string>
+    <string name="title_activity_main">BiH Šumar</string>
+    <string name="package_name">com.bihsumar.app</string>
+    <string name="custom_url_scheme">com.bihsumar.app</string>
+    <string name="channel_tracking">Snimanje traga</string>
+</resources>
